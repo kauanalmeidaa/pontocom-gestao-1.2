@@ -3,10 +3,13 @@ import { DB, get } from './store.js';
 import { $, $$, ACT, ic, esc, brl, compressImage } from './util.js';
 
 export function rowHTML(i = {}, photos = false) {
-  const opts = '<option value="">Serviço / avulso</option>' + [...DB.products].sort((a, b) => a.name.localeCompare(b.name)).map(p =>
-    `<option value="${p.id}" data-price="${p.price || 0}" data-cost="${p.cost || 0}" data-name="${esc(p.name)}" ${p.id === i.pid ? 'selected' : ''}>${esc(p.name)} (${p.stock || 0} ${esc(p.unit || 'un')})</option>`).join('');
+  const op = p => `<option value="${p.id}" data-price="${p.price || 0}" data-cost="${p.cost || 0}" data-name="${esc(p.name)}" data-kind="${p.kind === 'servico' ? 'servico' : 'produto'}" ${p.id === i.pid ? 'selected' : ''}>${esc(p.name)}${p.kind === 'servico' ? '' : ` (${p.stock || 0} ${esc(p.unit || 'un')})`}</option>`;
+  const sorted = [...DB.products].sort((a, b) => a.name.localeCompare(b.name)), prods = sorted.filter(p => p.kind !== 'servico'), servs = sorted.filter(p => p.kind === 'servico');
+  const opts = '<option value="">Item avulso (digitar)</option>' + (prods.length ? `<optgroup label="Produtos">${prods.map(op).join('')}</optgroup>` : '') + (servs.length ? `<optgroup label="Serviços">${servs.map(op).join('')}</optgroup>` : '');
+  const kind = i.kind || (i.pid ? (get('products', i.pid)?.kind === 'servico' ? 'servico' : 'produto') : 'servico');
   return `<div class="it" data-cost="${i.cost || 0}">
-    <select class="ip" data-change="pickProduct" aria-label="Produto">${opts}</select>
+    <div class="ipk"><select class="ip" data-change="pickProduct" aria-label="Produto ou serviço">${opts}</select>
+      <select class="ik" aria-label="Tipo do item"><option value="produto" ${kind === 'produto' ? 'selected' : ''}>Produto</option><option value="servico" ${kind === 'servico' ? 'selected' : ''}>Serviço</option></select></div>
     <input class="id" placeholder="Descrição" value="${esc(i.desc || '')}" aria-label="Descrição">
     <input class="iq" type="number" step="any" inputmode="decimal" value="${i.qty ?? 1}" data-input="recalc" aria-label="Quantidade">
     <input class="iv" type="number" step="0.01" inputmode="decimal" placeholder="0,00" value="${i.price ?? ''}" data-input="recalc" aria-label="Valor unitário">
@@ -24,7 +27,7 @@ export function readItems(root = document) {
   return $$('.it', root).map(r => {
     const pid = $('.ip', r).value;
     const photo = $('.iph', r)?.value || '';
-    return { pid, desc: $('.id', r).value.trim(), qty: +$('.iq', r).value || 0, price: +$('.iv', r).value || 0, cost: pid ? (+r.dataset.cost || 0) : 0, ...(photo ? { photo } : {}) };
+    return { pid, desc: $('.id', r).value.trim(), qty: +$('.iq', r).value || 0, price: +$('.iv', r).value || 0, cost: pid ? (+r.dataset.cost || 0) : 0, kind: $('.ik', r)?.value || 'servico', ...(photo ? { photo } : {}) };
   }).filter(i => i.desc);
 }
 export function recalc(form) {
@@ -44,7 +47,11 @@ ACT.rmItemPhoto = (d, el) => setPhoto(el.closest('.it'), '');
 ACT.rmItem = (d, el) => { const f = el.closest('form'); el.closest('.it').remove(); recalc(f); };
 ACT.pickProduct = (d, el) => {
   const row = el.closest('.it'), o = el.selectedOptions[0];
-  if (el.value) { $('.id', row).value = o.dataset.name; $('.iv', row).value = o.dataset.price; row.dataset.cost = o.dataset.cost; }
+  if (el.value) {
+    $('.id', row).value = o.dataset.name; $('.iv', row).value = o.dataset.price; row.dataset.cost = o.dataset.cost; $('.ik', row).value = o.dataset.kind;
+    const ph = get('products', el.value)?.photo;   // a foto do cadastro do produto entra sozinha no orçamento
+    if (ph && $('.iph', row)) setPhoto(row, ph);
+  }
   else row.dataset.cost = 0;
   recalc(el.closest('form'));
 };

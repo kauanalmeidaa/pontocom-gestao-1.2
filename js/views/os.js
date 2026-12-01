@@ -150,7 +150,7 @@ ACT.waOS = d => {
 };
 
 /* ---------- aba "Material de consumo": baixa de estoque ligada à OS e ao cliente ---------- */
-const prodOpts = () => '<option value="">Escolha o material…</option>' + [...DB.products].sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${p.id}">${esc(p.name)} (em estoque: ${p.stock || 0} ${esc(p.unit || 'un')})</option>`).join('');
+const prodOpts = () => '<option value="">Escolha o material…</option>' + [...DB.products].filter(p => p.kind !== 'servico').sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${p.id}">${esc(p.name)} (em estoque: ${p.stock || 0} ${esc(p.unit || 'un')})</option>`).join('');
 const crow = () => `<div class="cr"><select class="cp" aria-label="Material">${prodOpts()}</select><input class="cq" type="number" step="any" min="0" inputmode="decimal" placeholder="Qtd" aria-label="Quantidade usada"><button type="button" class="rm" data-act="rmCons" aria-label="Remover linha">${ic('x')}</button></div>`;
 function renderConsumo(id) {
   const box = $('#tabConsumo'); if (!box) return;

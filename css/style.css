@@ -1,3 +1,8 @@
+@font-face{font-family:"Inter";font-weight:400;font-style:normal;font-display:swap;src:url("../assets/fonts/inter-400.woff") format("woff")}
+@font-face{font-family:"Inter";font-weight:500;font-style:normal;font-display:swap;src:url("../assets/fonts/inter-500.woff") format("woff")}
+@font-face{font-family:"Inter";font-weight:600;font-style:normal;font-display:swap;src:url("../assets/fonts/inter-600.woff") format("woff")}
+@font-face{font-family:"Inter";font-weight:700;font-style:normal;font-display:swap;src:url("../assets/fonts/inter-700.woff") format("woff")}
+@font-face{font-family:"Inter";font-weight:800;font-style:normal;font-display:swap;src:url("../assets/fonts/inter-800.woff") format("woff")}
 /* PontoCom Gestão — visual de painel de controle: grafite, aço e luz de sinalização */
 :root{
   --brand:#053565;--on-brand:#ffffff;--accent:#06bf2f;--on-accent:#06182e;--doc:#053565;--on-doc:#ffffff;--doc-dark:#02172d;
@@ -136,7 +141,7 @@ input[type=color]{height:42px;padding:3px}
 .chk span{flex:1}
 .items{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
 .it{display:grid;grid-template-columns:1fr 70px 100px 36px;gap:6px;padding:10px;background:var(--panel2);border-radius:10px}
-.it .ip{grid-column:1/-1}
+.it .ipk{grid-column:1/-1;display:grid;grid-template-columns:1fr 112px;gap:6px}
 .it input,.it select{background:var(--panel)}
 .it .rm{border:0;border-radius:8px;background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad);display:grid;place-items:center}
 .total{font-size:26px;font-weight:800;letter-spacing:-.02em}
@@ -352,3 +357,150 @@ table{max-width:100%}
   #print .nw,.nw{white-space:nowrap}
   #print .dx-pay{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px}
   #print .dx-pay span{border:1px solid #c9d2db;border-radius:99px;padding:2px 10px;background:#fff;font-weight:600;color:#0f1720}
+
+/* ===== clientes: lista em cartões ===== */
+.cfilters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.cfilters select{width:auto;min-width:0;flex:1 1 150px;max-width:230px}
+.cfilters .hint{margin-left:auto}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.cletter{grid-column:1/-1;font-weight:800;color:var(--brand);font-size:15px;padding:6px 2px 0;border-bottom:2px solid var(--accent);width:fit-content;min-width:28px}
+.ccard{background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.ccard:hover{border-color:var(--brand);box-shadow:0 4px 14px rgba(5,53,101,.10)}
+.cc-top{display:flex;align-items:center;gap:12px;min-width:0}
+.cc-av{width:42px;height:42px;border-radius:12px;color:#fff;font-weight:800;display:grid;place-items:center;flex:none;font-size:15px}
+.cc-id{min-width:0}.cc-id b{display:block;overflow-wrap:anywhere;line-height:1.25}.cc-id small{color:var(--mut)}
+.cc-info{display:flex;flex-direction:column;gap:4px;color:var(--ink);font-size:14px}
+.cc-info span{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}.cc-info .mut{color:var(--mut)}
+.cc-info .ic{width:16px;height:16px;color:var(--mut)}
+.cc-foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:auto}
+.cc-chip{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel2);color:var(--mut);font-weight:600}
+.cc-chip.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--ink)}
+.cc-act{margin-left:auto;display:flex;gap:6px}
+.cc-act a{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--panel2);color:var(--brand)}
+.cc-act a:first-child{background:#25d366;color:#fff}
+.cc-act .ic{width:18px;height:18px}.cc-act .ic.wa{fill:currentColor;stroke:none}
+
+.av-img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+
+/* orçamento: grupos de produtos e serviços */
+  #print .dx-sec{margin:16px 0 4px;font-weight:800;font-size:13px;color:var(--doc);border-left:4px solid var(--accent);padding-left:8px;break-after:avoid}
+  #print .dx-subt{display:flex;justify-content:flex-end;gap:16px;padding:6px 10px;color:#3b4856;break-inside:avoid}
+  #print .dx-subt b{min-width:90px;text-align:right}
+
+/* =====================================================================
+   VISUAL TECNOLÓGICO (dezembro) — só aparência; nenhuma função alterada
+   Fonte: Inter (parecida com a do iPhone), embutida no sistema: igual em todos os aparelhos
+   ===================================================================== */
+:root{
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  --fd:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  --bg:#eaf0f6;--panel:#fff;--panel2:#f2f6fa;--bd:#d9e2ec;--ink:#0b1b2b;--mut:#5a6d80;
+  --glow:rgba(6,191,47,.35);
+  --sh:0 1px 2px rgba(5,30,60,.05),0 10px 30px rgba(5,30,60,.06);
+  --r:14px;
+}
+[data-theme=dark]{--bg:#060d16;--panel:#0d1825;--panel2:#13212f;--bd:#1b2d40;--ink:#e6eef6;--mut:#8aa0b5;--glow:rgba(6,191,47,.28)}
+body{background:
+  radial-gradient(1200px 500px at 85% -10%,rgba(5,53,101,.10),transparent 60%),
+  linear-gradient(rgba(5,53,101,.035) 1px,transparent 1px) 0 0/32px 32px,
+  linear-gradient(90deg,rgba(5,53,101,.035) 1px,transparent 1px) 0 0/32px 32px,
+  var(--bg);background-attachment:fixed}
+[data-theme=dark] body{background:
+  radial-gradient(1200px 500px at 85% -10%,rgba(6,191,47,.07),transparent 60%),
+  linear-gradient(rgba(120,170,220,.045) 1px,transparent 1px) 0 0/32px 32px,
+  linear-gradient(90deg,rgba(120,170,220,.045) 1px,transparent 1px) 0 0/32px 32px,var(--bg);background-attachment:fixed}
+h1,h2,h3,.top h1,.hello h2,.kpi b,.total,.m-h b,.logo b,.sect h2,.card h3,.sub,.cletter{font-family:var(--fd)}
+.top h1{font-size:19px;font-weight:700;letter-spacing:-.02em}
+.hello h2{font-weight:700;letter-spacing:-.025em}
+
+/* barra lateral: painel escuro com malha */
+.side{background:
+  radial-gradient(420px 260px at 0% 0%,rgba(6,191,47,.13),transparent 65%),
+  linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px) 0 0/24px 24px,
+  linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px) 0 0/24px 24px,
+  linear-gradient(180deg,#041c36,#02101f);border-right:1px solid rgba(255,255,255,.06)}
+.logo b{letter-spacing:-.01em}
+.nav a{font-weight:500;transition:background .15s,color .15s,box-shadow .15s}
+.nav a:hover{background:rgba(255,255,255,.06)}
+.nav a.on{background:linear-gradient(90deg,rgba(6,191,47,.16),rgba(255,255,255,.04));box-shadow:inset 0 0 0 1px rgba(6,191,47,.22)}
+.nav a.on::before{box-shadow:0 0 12px var(--accent)}
+.nav a.on .ic{filter:drop-shadow(0 0 5px var(--glow))}
+.nav .cnt{box-shadow:0 0 10px var(--glow)}
+.me button{border-color:rgba(255,255,255,.1)}
+.me button:hover{background:rgba(255,255,255,.07)}
+
+/* barra superior e inferior em vidro */
+.top{background:color-mix(in srgb,var(--bg) 78%,transparent);backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4)}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,transparent,var(--accent) 50%,transparent);opacity:.45}
+.bnav{background:rgba(3,22,42,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid rgba(255,255,255,.08)}
+.bnav a,.bnav button{position:relative;font-weight:500;letter-spacing:.01em}
+.bnav .on::before{content:"";position:absolute;top:-6px;left:28%;right:28%;height:3px;border-radius:0 0 4px 4px;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.bnav .on .ic{filter:drop-shadow(0 0 5px var(--glow))}
+
+/* cartões e indicadores */
+.card,.kpi,.ccard{border-color:var(--bd);box-shadow:var(--sh)}
+.card{position:relative}
+.kpi{position:relative;overflow:hidden;transition:transform .15s,border-color .15s,box-shadow .15s}
+.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--accent),var(--brand))}
+.kpi b{font-weight:700;font-size:23px;letter-spacing:-.03em}
+.kpi .k{font-weight:500}
+.kpi.link:hover{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 8px 24px var(--glow);transform:translateY(-1px)}
+.ccard:hover{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 8px 24px var(--glow)}
+.cc-av{background-image:linear-gradient(135deg,rgba(255,255,255,.22),transparent 60%);font-family:var(--fd)}
+.li{transition:background .12s}
+.li:hover{background:color-mix(in srgb,var(--brand) 6%,var(--panel))}
+.li .av{border-radius:11px;background:linear-gradient(135deg,var(--panel2),color-mix(in srgb,var(--brand) 8%,var(--panel2)))}
+.rt .v{font-family:var(--fd);font-weight:700;letter-spacing:-.01em}
+
+/* botões */
+.btn{font-weight:600;letter-spacing:.005em;background:linear-gradient(180deg,color-mix(in srgb,var(--brand) 88%,#fff),var(--brand));box-shadow:0 1px 0 rgba(255,255,255,.15) inset,0 4px 14px rgba(5,53,101,.25);transition:box-shadow .15s,transform .1s,filter .15s}
+.btn:hover{filter:none;box-shadow:0 1px 0 rgba(255,255,255,.15) inset,0 6px 20px rgba(5,53,101,.35),0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent)}
+.btn.ghost,.btn.danger,.btn.ok{box-shadow:none}
+.btn.ghost{background:var(--panel2)}
+.btn.ghost:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.chip{transition:border-color .15s,background .15s}
+.chip:hover{border-color:var(--accent)}
+.chip.on{background:linear-gradient(180deg,#0e2a47,#06182e);border-color:var(--accent);color:#fff;box-shadow:0 0 12px var(--glow)}
+[data-theme=dark] .chip.on{background:var(--panel2)}
+
+/* campos */
+input,select,textarea{border-radius:10px;background:var(--panel2);transition:border-color .15s,box-shadow .15s,background .15s}
+input:focus,select:focus,textarea:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);background:var(--panel)}
+.f label{font-weight:600;font-size:12.5px;letter-spacing:.01em}
+
+/* tabelas, abas, janelas */
+table.t th,.buy-t th{font-family:var(--fd);font-weight:600;font-size:12px;letter-spacing:.02em}
+.tab{font-family:var(--fd);font-size:14px}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent);text-shadow:0 0 14px var(--glow)}
+.m-bg{background:rgba(2,10,20,.66);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.m-box{border:1px solid var(--bd);box-shadow:0 24px 70px rgba(2,10,20,.45)}
+.m-h{background:linear-gradient(180deg,var(--panel2),var(--panel))}
+.m-h b{font-weight:700;letter-spacing:-.01em}
+.bar>i{background:linear-gradient(90deg,var(--brand),var(--accent))}
+#toast{background:#06182e;color:#fff;border:1px solid rgba(6,191,47,.45);box-shadow:0 0 22px var(--glow);font-family:var(--fd);font-weight:600}
+.tag{font-weight:600}
+.total{font-weight:800;letter-spacing:-.03em}
+
+/* login: central de comando */
+.gate{background:
+  radial-gradient(640px 420px at 18% 12%,rgba(6,191,47,.16),transparent 62%),
+  radial-gradient(700px 480px at 90% 95%,rgba(37,99,235,.22),transparent 60%),
+  linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px) 0 0/28px 28px,
+  linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px) 0 0/28px 28px,
+  linear-gradient(160deg,#031a32,#020e1b)}
+.gate .card{max-width:400px;padding:28px;border:1px solid rgba(255,255,255,.14);background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 1px rgba(6,191,47,.18)}
+.gate .card::before{content:"";position:absolute;left:24px;right:24px;top:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);box-shadow:0 0 14px var(--accent)}
+.gate .logo b{font-family:var(--fd)}
+
+/* barras de rolagem discretas (computador) */
+@media(hover:hover){*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mut) 40%,transparent) transparent}}
+
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* documentos impressos: mesma estrutura, tipografia nova */
+@media print{
+  #print .dx{font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  #print .dx-title h1,#print .dx-big,#print .dx-tot b,#print .dx-brand b,#print .dx-num,#print .dx-sec,#print .dx-tiles b,#print .dx-stamp{font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+}
+
+body{letter-spacing:-.006em}h1,h2,h3,.kpi b,.total{letter-spacing:-.02em}

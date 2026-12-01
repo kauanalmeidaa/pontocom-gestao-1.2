@@ -26,6 +26,7 @@ export const DEFAULTS = {
   terms: 'Garantia de 12 meses nos equipamentos e 6 meses na mão de obra.',   // condições de garantia (texto padrão)
   contractTerms: '',                         // condições contratuais (texto padrão)
   defNotes: '',                              // observações (texto padrão)
+  expenseCats: ['Compra de material', 'Combustível', 'Alimentação', 'Mão de obra / terceiros', 'Aluguel', 'Água, luz e internet', 'Impostos e taxas', 'Veículo e manutenção', 'Ferramentas e equipamentos', 'Marketing e publicidade', 'Outros'],  // categorias das saídas (editáveis em Ajustes)
   defPay: [],                                // formas de pagamento já marcadas nos novos orçamentos
   checklists: {
     'Cerca elétrica': ['Instalar hastes e isoladores','Passar o fio e fechar os circuitos','Instalar e testar a central de choque','Instalar a sirene','Testar o aterramento','Instalar as placas de aviso','Testar o funcionamento e orientar o cliente'],

@@ -26,6 +26,7 @@ const MSG = [
   [/account-exists-with-different-credential/i, 'Este e-mail já tem cadastro com senha. Entre com e-mail e senha.'],
   [/unauthorized-domain/i, 'Este endereço ainda não está autorizado no Firebase (Authentication → Configurações → Domínios autorizados).'],
   [/operation-not-allowed/i, 'O login com Google ainda não foi ativado no Firebase.'],
+  [/messaging\//i, 'Não foi possível ativar os avisos agora. Tente de novo em instantes.'],
   [/invalid-email/i, 'E-mail inválido.'],
   [/network-request-failed|unavailable/i, 'Sem conexão com a internet. Tente de novo.'],
   [/permission-denied|insufficient permissions/i, 'Sem permissão para esta ação. Se o problema continuar, peça ao administrador.'],
@@ -55,6 +56,26 @@ export async function signInGoogle() {
   }
 }
 export const redirectResult = async () => { try { return await F.au.getRedirectResult(auth); } catch (e) { fail(e); } };
+/* ---------- aviso da agenda no celular (push às 6h30, enviado pela função em functions/) ---------- */
+export const pushSupported = () => typeof Notification !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window;
+export const pushConfigured = () => !!CLOUD.vapidKey;
+export async function pushStatus() {
+  const u = auth.currentUser; if (!u) return false;
+  const s = await F.s.getDoc(ref('users', u.uid));
+  return !!(s.exists() && s.data().notify && (s.data().fcmTokens || []).length);
+}
+export const enablePush = () => run(async () => {
+  if (!pushSupported()) throw new Error('Este aparelho/navegador não aceita avisos. No iPhone, adicione o site à Tela de Início e abra por lá (iOS 16.4 ou mais novo).');
+  if (!CLOUD.vapidKey) throw new Error('Falta a chave de avisos (vapidKey) no js/config.js. Veja o passo a passo no LEIA-ME.');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Os avisos estão bloqueados. Libere as notificações deste site nas configurações do navegador.');
+  const M = await import(SDK + 'firebase-messaging.js');
+  const reg = await navigator.serviceWorker.register('firebase-messaging-sw.js', { scope: './fcm/' });
+  await navigator.serviceWorker.ready;
+  const token = await M.getToken(M.getMessaging(app), { vapidKey: CLOUD.vapidKey, serviceWorkerRegistration: reg });
+  if (!token) throw new Error('Não foi possível ativar os avisos neste aparelho.');
+  await F.s.updateDoc(ref('users', auth.currentUser.uid), { fcmTokens: F.s.arrayUnion(token), notify: true });
+});
+export const disablePush = () => run(() => F.s.updateDoc(ref('users', auth.currentUser.uid), { fcmTokens: [], notify: false }));
 export const resetPassword = email => run(() => F.au.sendPasswordResetEmail(auth, email));
 export const currentMember = () => member;
 

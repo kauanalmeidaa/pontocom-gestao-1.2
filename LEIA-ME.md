@@ -34,6 +34,24 @@ No terminal do VS Code (Ctrl + `), dentro da pasta:
 - **PDF pelo Chrome sem cabeçalho e rodapé do navegador** (data, endereço do site). Se ainda aparecerem, na janela de impressão desmarque "Cabeçalhos e rodapés".
 - **Estoque → Consumo e compras:** mostra o uso de cada material nos últimos 30, 60 ou 90 dias, quantos dias o estoque dura e a sugestão de compra.
 
+## Novidades de dezembro
+- **Sessão de 1 hora:** no modo online, 1 hora depois do login o sistema volta para a tela de e-mail e senha.
+- **Clientes:** novos campos (tipo, e-mail, telefone 2, CEP, rua, número, complemento, bairro) e lista em cartões com busca, filtro por bairro e cidade, ordem A–Z / mais recentes / mais atendimentos, botões de WhatsApp e ligar.
+- **Financeiro:** categorias de saída já preenchidas. Edite em **Ajustes → Categorias de saída**.
+- **Produtos e Serviços:** a aba Estoque virou *Produtos e Serviços*, com as abas Produtos (estoque), Serviços e Consumo e compras. Na OS e no orçamento você escolhe produto ou serviço, e o PDF do orçamento mostra os dois separados, cada um com o seu subtotal. A baixa do material continua ao concluir a OS.
+- **Foto no cadastro do produto:** ao escolher o produto no orçamento, a foto entra sozinha.
+- **Aviso da agenda às 6h30:** veja o passo a passo abaixo.
+
+## Aviso da agenda às 6h30 (passo a passo)
+Precisa de uma função no Firebase (envia o aviso todo dia) e do plano **Blaze** (pague conforme o uso; para este volume o custo é praticamente zero, mas exige cartão).
+1. Firebase → **Configurações do projeto → Cloud Messaging → Certificados push da Web → Gerar par de chaves**. Copie a chave e cole em `vapidKey` no `js/config.js`.
+2. Firebase → **Upgrade → plano Blaze** (configure um alerta de orçamento de R$ 10 por segurança).
+3. No computador com Node.js instalado, abra o terminal na pasta do sistema e rode, uma vez: `npm install -g firebase-tools` e `firebase login`.
+4. Rode `cd functions && npm install && cd ..` e depois `firebase deploy --only functions,firestore:rules`.
+5. Publique o site de novo no GitHub (com o `config.js` e o `firebase-messaging-sw.js`).
+6. No celular: **Ajustes → Aviso da agenda no celular → Ativar avisos neste aparelho** e aceite a permissão. No iPhone, abra o site pela Tela de Início.
+Quem tem acesso limitado (técnico) recebe só as OS dele; dono e financeiro recebem todas as do dia.
+
 ## Primeiros passos
 1. Na primeira vez, o sistema pede o nome da empresa, o seu nome e um **PIN** (4 a 8 números). Você vira o **dono**.
 2. Vá em **Ajustes → Testes → Carregar dados de exemplo** para ver todas as telas preenchidas. Para começar do zero depois, use **Apagar todos os dados**.

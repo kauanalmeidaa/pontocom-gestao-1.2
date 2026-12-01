@@ -1,18 +1,19 @@
 import { DB, get, put, del } from '../store.js';
-import { $, ACT, ic, esc, brl, fmtDate, today, addDays, meta, badge, F, readForm, modal, closeModal, toast, app } from '../util.js';
+import { $, ACT, ic, esc, compressImage, brl, fmtDate, today, addDays, meta, badge, F, readForm, modal, closeModal, toast, app } from '../util.js';
 import { clientName } from '../domain.js';
 import { stockLow, addMove, osRow } from '../domain.js';
 
 let q = '', onlyLow = false, tab = 'prod', days = 30;
 
-const tabs = () => `<div class="chips"><button class="chip ${tab === 'prod' ? 'on' : ''}" data-act="stockTab" data-v="prod">Produtos</button><button class="chip ${tab === 'cons' ? 'on' : ''}" data-act="stockTab" data-v="cons">Consumo e compras</button></div>`;
+const tabs = () => `<div class="chips">${[['prod', 'Produtos'], ['serv', 'Serviços'], ['cons', 'Consumo e compras']].map(([k, l]) => `<button class="chip ${tab === k ? 'on' : ''}" data-act="stockTab" data-v="${k}">${l}</button>`).join('')}</div>`;
+const isServ = p => p.kind === 'servico';
 ACT.stockTab = d => { tab = d.v; app.refresh(); };
 ACT.consDays = d => { days = +d.v; app.refresh(); };
 
 /* ---------- consumo e compras: para o setor de compras não deixar faltar material ---------- */
 function consumption() {
   const from = addDays(today(), -days), rows = [];
-  for (const p of DB.products) {
+  for (const p of DB.products.filter(x => !isServ(x))) {
     const mv = DB.moves.filter(m => m.pid === p.id && m.date > from && (m.type === 'saida' || m.consumo));
     const out = -mv.reduce((a, m) => a + (+m.qty || 0), 0), cons = -mv.filter(m => m.consumo).reduce((a, m) => a + (+m.qty || 0), 0);
     const avg = out / days, st = +p.stock || 0, left = avg > 0 ? st / avg : Infinity, min = +p.min || 0;
@@ -37,10 +38,11 @@ function renderCons(root) {
 
 export function render(root) {
   if (tab === 'cons') return renderCons(root);
+  if (tab === 'serv') return renderServ(root);
   const low = stockLow();
-  const val = DB.products.reduce((a, p) => a + (p.stock || 0) * (p.cost || 0), 0);
+  const val = DB.products.filter(p => !isServ(p)).reduce((a, p) => a + (p.stock || 0) * (p.cost || 0), 0);
   root.innerHTML = `${tabs()}<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
-      <div class="kpi"><div class="k"><span class="led info"></span>Produtos</div><b>${DB.products.length}</b></div>
+      <div class="kpi"><div class="k"><span class="led info"></span>Produtos</div><b>${DB.products.filter(p => !isServ(p)).length}</b></div>
       <div class="kpi link" data-act="toggleLow"><div class="k"><span class="led ${low.length ? 'bad' : 'ok'}"></span>Estoque baixo</div><b>${low.length}</b><small>toque para filtrar</small></div>
       <div class="kpi"><div class="k"><span class="led ok"></span>Valor em estoque</div><b>${brl(val)}</b><small>a preço de custo</small></div></div>
     <div class="toolbar"><div class="search">${ic('search')}<input placeholder="Buscar produto ou código" value="${esc(q)}" data-input="stockSearch"></div>
@@ -51,29 +53,52 @@ export function render(root) {
 }
 function list() {
   const k = q.toLowerCase();
-  const l = DB.products.filter(p => (!onlyLow || stockLow().includes(p)) && (!k || (p.name + ' ' + (p.sku || '')).toLowerCase().includes(k))).sort((a, b) => a.name.localeCompare(b.name));
+  const l = DB.products.filter(p => !isServ(p) && (!onlyLow || stockLow().includes(p)) && (!k || (p.name + ' ' + (p.sku || '')).toLowerCase().includes(k))).sort((a, b) => a.name.localeCompare(b.name));
   $('#plist').innerHTML = l.length ? l.map(p => { const lw = p.min > 0 && (p.stock || 0) <= p.min;
-    return `<div class="li ${lw ? 'low' : ''}" data-act="openProduct" data-id="${p.id}"><div class="av">${ic('box')}</div><div class="lt"><b>${esc(p.name)}</b>${meta(esc(p.sku), 'custo ' + brl(p.cost), 'venda ' + brl(p.price))}</div><div class="rt"><span class="v">${p.stock || 0} ${esc(p.unit || 'un')}</span>${lw ? badge('Estoque baixo', 'bad') : ''}</div></div>`; }).join('')
-    : `<div class="empty"><b>${DB.products.length ? 'Nenhum produto encontrado' : 'Nenhum produto cadastrado'}</b>${DB.products.length ? '' : 'Cadastre câmeras, centrais, motores, cabos e o que você usa nas instalações.'}</div>`;
+    return `<div class="li ${lw ? 'low' : ''}" data-act="openProduct" data-id="${p.id}"><div class="av">${p.photo ? `<img src="${esc(p.photo)}" alt="" class="av-img">` : ic('box')}</div><div class="lt"><b>${esc(p.name)}</b>${meta(esc(p.sku), 'custo ' + brl(p.cost), 'venda ' + brl(p.price))}</div><div class="rt"><span class="v">${p.stock || 0} ${esc(p.unit || 'un')}</span>${lw ? badge('Estoque baixo', 'bad') : ''}</div></div>`; }).join('')
+    : `<div class="empty"><b>${DB.products.some(x => !isServ(x)) ? 'Nenhum produto encontrado' : 'Nenhum produto cadastrado'}</b>${DB.products.some(x => !isServ(x)) ? '' : 'Cadastre câmeras, centrais, motores, cabos e o que você usa nas instalações.'}</div>`;
 }
 ACT.stockSearch = (d, el) => { q = el.value; list(); };
 ACT.toggleLow = () => { onlyLow = !onlyLow; app.refresh(); };
 
-function productForm(id) {
-  const p = get('products', id) || {};
-  modal(id ? 'Editar produto' : 'Novo produto', `<form data-submit="saveProduct" data-id="${id || ''}"><div class="fg">
-    ${F('name', 'Nome do produto', p.name, { req: true, full: true })}
-    ${F('sku', 'Código / referência', p.sku)}${F('unit', 'Unidade', p.unit || 'un', { ph: 'un, m, rolo…' })}
-    ${F('cost', 'Preço de custo (R$)', p.cost ?? '', { type: 'money' })}${F('price', 'Preço de venda (R$)', p.price ?? '', { type: 'money' })}
-    ${id ? '' : F('stock', 'Quantidade em estoque agora', p.stock ?? '', { type: 'number', step: 'any' })}${F('min', 'Avisar quando chegar em (mínimo)', p.min ?? '', { type: 'number', step: 'any' })}</div>
-    <div class="btns"><button class="btn">Salvar produto</button></div></form>`);
+const photoField = p => `<input type="hidden" name="photo" value="${esc(p.photo || '')}">
+  <div class="f full"><label>Foto (aparece sozinha nos orçamentos)</label><div class="iphw"><img class="iphp" id="pph" alt="" ${p.photo ? `src="${esc(p.photo)}"` : 'hidden'}>
+    <label class="file sm">${ic('camera')} <span id="pphl">${p.photo ? 'Trocar foto' : 'Adicionar foto'}</span><input type="file" accept="image/*" data-change="prodPhoto"></label>
+    <button type="button" class="btn ghost sm" id="pphx" data-act="rmProdPhoto" ${p.photo ? '' : 'hidden'}>Remover foto</button></div></div>`;
+function setProdPhoto(src) { const f = $('#modal form'); f.elements.photo.value = src; const im = $('#pph'); im.hidden = !src; if (src) im.src = src; else im.removeAttribute('src'); $('#pphl').textContent = src ? 'Trocar foto' : 'Adicionar foto'; $('#pphx').hidden = !src; }
+ACT.prodPhoto = async (d, el) => { const f = el.files[0]; if (!f) return; setProdPhoto(await compressImage(f, 640, 0.6)); el.value = ''; };
+ACT.rmProdPhoto = () => setProdPhoto('');
+
+function productForm(id, kind = 'produto') {
+  const p = get('products', id) || {}, sv = (p.kind || kind) === 'servico';
+  modal(id ? (sv ? 'Editar serviço' : 'Editar produto') : (sv ? 'Novo serviço' : 'Novo produto'), `<form data-submit="saveProduct" data-id="${id || ''}"><input type="hidden" name="kind" value="${sv ? 'servico' : 'produto'}"><div class="fg">
+    ${F('name', sv ? 'Nome do serviço' : 'Nome do produto', p.name, { req: true, full: true })}
+    ${sv ? F('sku', 'Código (opcional)', p.sku) + F('price', 'Valor do serviço (R$)', p.price ?? '', { type: 'money' }) + F('cost', 'Custo (R$, opcional)', p.cost ?? '', { type: 'money', full: true })
+      : F('sku', 'Código / referência', p.sku) + F('unit', 'Unidade', p.unit || 'un', { ph: 'un, m, rolo…' }) + F('cost', 'Preço de custo (R$)', p.cost ?? '', { type: 'money' }) + F('price', 'Preço de venda (R$)', p.price ?? '', { type: 'money' })
+        + (id ? '' : F('stock', 'Quantidade em estoque agora', p.stock ?? '', { type: 'number', step: 'any' })) + F('min', 'Avisar quando chegar em (mínimo)', p.min ?? '', { type: 'number', step: 'any' })}
+    ${photoField(p)}</div>
+    <div class="btns"><button class="btn">${sv ? 'Salvar serviço' : 'Salvar produto'}</button>${id && sv ? `<button type="button" class="btn danger" data-act="deleteProduct" data-id="${id}">${ic('trash')} Excluir serviço</button>` : ''}</div></form>`);
 }
-ACT.newProduct = () => productForm();
+/* ---------- aba Serviços (sem estoque) ---------- */
+function renderServ(root) {
+  root.innerHTML = `${tabs()}<div class="toolbar"><div class="search">${ic('search')}<input placeholder="Buscar serviço" value="${esc(q)}" data-input="servSearch"></div>
+    <button class="btn" data-act="newService">${ic('plus')} Novo serviço</button></div><div class="card" id="slist"></div>`;
+  servList();
+}
+function servList() {
+  const k = q.toLowerCase(), l = DB.products.filter(p => isServ(p) && (!k || (p.name + ' ' + (p.sku || '')).toLowerCase().includes(k))).sort((a, b) => a.name.localeCompare(b.name));
+  $('#slist').innerHTML = l.length ? l.map(p => `<div class="li" data-act="editProduct" data-id="${p.id}"><div class="av">${p.photo ? `<img src="${esc(p.photo)}" alt="" class="av-img">` : ic('clip')}</div><div class="lt"><b>${esc(p.name)}</b>${meta(esc(p.sku), p.cost ? 'custo ' + brl(p.cost) : '')}</div><div class="rt"><span class="v">${brl(p.price)}</span></div></div>`).join('')
+    : `<div class="empty"><b>${DB.products.some(isServ) ? 'Nenhum serviço encontrado' : 'Nenhum serviço cadastrado'}</b>${DB.products.some(isServ) ? '' : 'Cadastre instalação de câmeras, manutenção de cerca, visita técnica… Eles aparecem separados dos produtos no orçamento e na OS.'}</div>`;
+}
+ACT.servSearch = (d, el) => { q = el.value; servList(); };
+ACT.newService = () => productForm('', 'servico');
+ACT.newProduct = () => productForm('', 'produto');
 ACT.editProduct = d => productForm(d.id);
 ACT.saveProduct = async (d, f) => {
   const v = readForm(f), old = get('products', d.id);
   const o = { ...(old || { stock: 0 }), ...v };
   if (!old) o.stock = +v.stock || 0;
+  if (v.kind === 'servico') { o.stock = 0; o.min = 0; o.unit = 'serv'; }
   await put('products', o); closeModal(); app.refresh(); toast('Produto salvo');
 };
 ACT.deleteProduct = async d => {
@@ -84,7 +109,7 @@ ACT.deleteProduct = async d => {
 
 ACT.openProduct = d => {
   const p = get('products', d.id), mv = DB.moves.filter(m => m.pid === p.id).sort((a, b) => (b.date || '').localeCompare(a.date || '') || 0).slice(0, 12);
-  modal(p.name, `
+  modal(p.name, `${p.photo ? `<img src="${esc(p.photo)}" alt="" style="max-width:150px;max-height:150px;border-radius:12px;margin-bottom:10px">` : ''}
     <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><div class="k">Em estoque</div><b>${p.stock || 0}</b><small>${esc(p.unit || 'un')}</small></div><div class="kpi"><div class="k">Custo</div><b>${brl(p.cost)}</b></div><div class="kpi"><div class="k">Venda</div><b>${brl(p.price)}</b></div></div>
     <div class="btns" style="margin-top:0"><button class="btn" data-act="entry" data-id="${p.id}">${ic('plus')} Entrada de estoque</button><button class="btn ghost" data-act="adjust" data-id="${p.id}">Ajustar quantidade</button><button class="btn ghost" data-act="editProduct" data-id="${p.id}">${ic('edit')} Editar</button></div>
     <div class="sub">Últimas movimentações</div>
@@ -105,7 +130,7 @@ ACT.saveEntry = async (d, f) => {
   const v = readForm(f), p = get('products', d.id); if (!(v.qty > 0)) return toast('Informe a quantidade');
   if (v.cost > 0) { p.cost = v.cost; await put('products', p); }
   await addMove(p.id, 'entrada', v.qty, { note: v.supplier || 'Compra' });
-  if (v.payable && v.cost > 0) await put('finance', { type: 'pagar', desc: `Compra: ${p.name} (${v.qty} ${p.unit || 'un'})${v.supplier ? ' – ' + v.supplier : ''}`, value: v.qty * v.cost, due: v.due, paid: false, category: 'Compras' });
+  if (v.payable && v.cost > 0) await put('finance', { type: 'pagar', desc: `Compra: ${p.name} (${v.qty} ${p.unit || 'un'})${v.supplier ? ' – ' + v.supplier : ''}`, value: v.qty * v.cost, due: v.due, paid: false, category: 'Compra de material' });
   closeModal(); app.refresh(); toast('Entrada registrada');
 };
 ACT.adjust = d => {

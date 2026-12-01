@@ -2,7 +2,7 @@
    Também guarda as ações do recibo (gerar PDF, WhatsApp, aviso ao dar baixa). */
 import { get, put, nextNum, settings } from './store.js';
 import { ACT, ic, esc, brl, pad, fmtDate, addDays, parse, printHTML, waLink, modal, toast } from './util.js';
-import { total, itemsTotal, clientName, userName } from './domain.js';
+import { total, itemsTotal, clientName, userName, addrLine } from './domain.js';
 
 /* ---------- valor por extenso ---------- */
 const U = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
@@ -58,7 +58,7 @@ const textBlocks = (x, s) => { const t = docTexts(x, s);
     .filter(([, v]) => (v || '').trim()).map(([h, v]) => `<div class="dx-note"><b>${h}</b>${nl(v)}</div>`).join(''); };
 
 /* ---------- peças compartilhadas por orçamento e OS ---------- */
-const clientCard = c => `<div class="dx-card"><h4>Cliente</h4><b>${esc(c.name || '(sem cliente)')}</b>${c.phone ? `<span class="nw">${esc(c.phone)}</span>` : ''}${c.doc ? `<span class="nw">${esc(c.doc)}</span>` : ''}${c.address || c.city ? `<span>${esc([c.address, c.city].filter(Boolean).join(' – '))}</span>` : ''}</div>`;
+const clientCard = c => `<div class="dx-card"><h4>Cliente</h4><b>${esc(c.name || '(sem cliente)')}</b>${c.phone ? `<span class="nw">${esc(c.phone)}</span>` : ''}${c.doc ? `<span class="nw">${esc(c.doc)}</span>` : ''}${addrLine(c) ? `<span>${esc(addrLine(c))}</span>` : ''}</div>`;
 const itemsTable = items => `<table class="dx-t"><thead><tr><th class="n">#</th><th>Descrição</th><th class="r">Qtd</th><th class="r">Unitário</th><th class="r">Subtotal</th></tr></thead>
   <tbody>${items.map((i, k) => `<tr><td class="n">${k + 1}</td><td>${i.photo ? `<img class="dx-img" src="${i.photo}" alt="">` : ''}<span class="dx-d">${esc(i.desc)}</span></td><td class="r">${i.qty}</td><td class="r">${brl(i.price)}</td><td class="r"><b>${brl(i.qty * i.price)}</b></td></tr>`).join('')}</tbody></table>`;
 const sumBlock = x => `<div class="dx-sum">
@@ -67,6 +67,21 @@ const sumBlock = x => `<div class="dx-sum">
   <div class="dx-tot"><span>Total</span><b>${brl(total(x))}</b></div></div>`;
 const payBlock = x => ((x.payMethods || []).length || (x.payNote || '').trim()) ? `<div class="dx-note"><b>Formas de pagamento</b>${(x.payMethods || []).length ? `<div class="dx-pay">${x.payMethods.map(m => `<span>${esc(m)}</span>`).join('')}</div>` : ''}${(x.payNote || '').trim() ? nl(x.payNote) : ''}</div>` : '';
 
+/* produtos e serviços aparecem separados no orçamento, cada grupo com o seu subtotal */
+const kindOf = i => i.kind || (i.pid && get('products', i.pid)?.kind !== 'servico' ? 'produto' : 'servico');
+function splitTables(x) {
+  const groups = [['produto', 'Produtos'], ['servico', 'Serviços']].map(([k, l]) => [l, x.items.filter(i => kindOf(i) === k)]).filter(([, a]) => a.length);
+  return groups.map(([l, a]) => `<div class="dx-sec">${l}</div>${itemsTable(a)}<div class="dx-subt"><span>Subtotal de ${l.toLowerCase()}</span><b>${brl(itemsTotal(a))}</b></div>`).join('');
+}
+function splitSum(x) {
+  const prod = x.items.filter(i => kindOf(i) === 'produto'), serv = x.items.filter(i => kindOf(i) === 'servico');
+  return `<div class="dx-sum">
+  ${prod.length ? `<div><span>Total de produtos</span><span>${brl(itemsTotal(prod))}</span></div>` : ''}
+  ${serv.length ? `<div><span>Total de serviços</span><span>${brl(itemsTotal(serv))}</span></div>` : ''}
+  ${x.discount ? `<div><span>Desconto</span><span>– ${brl(x.discount)}</span></div>` : ''}
+  <div class="dx-tot"><span>Total</span><b>${brl(total(x))}</b></div></div>`;
+}
+
 /* ---------- orçamento ---------- */
 export function quoteDoc(x) {
   const s = settings(), c = get('clients', x.clientId) || {}, until = addDays(x.date, +x.validity || 0);
@@ -74,8 +89,8 @@ export function quoteDoc(x) {
   ${head('Orçamento', 'Nº ' + pad(x.num), s)}
   <div class="dx-strip">${cell('Emissão', fmtDate(x.date))}${cell('Válido até', fmtDate(until))}${cell('Situação', esc(x.status))}${cell('Itens', x.items.length)}</div>
   <div class="dx-grid">${clientCard(c)}</div>
-  ${itemsTable(x.items)}
-  ${sumBlock(x)}
+  ${splitTables(x)}
+  ${splitSum(x)}
   ${payBlock(x)}
   ${textBlocks(x, s)}
   <div class="dx-sign"><div>${esc(s.company)}</div><div>${esc(c.name || 'Cliente')}<small>Aceito em ____/____/________</small></div></div>

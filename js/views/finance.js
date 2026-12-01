@@ -1,9 +1,12 @@
 import { DB, get, put, del } from '../store.js';
 import { $, ACT, ic, esc, brl, fmtDate, today, addMonths, lastMonths, monthLabel, barChart, meta, badge, F, readForm, modal, closeModal, toast, app, daysBetween } from '../util.js';
 import { clientOpts, clientName, sum } from '../domain.js';
+import { settings } from '../store.js';
 import { receiptButtons } from '../docs.js';
 
 let tab = 'receber', flt = 'pendentes';
+const INCOME_CATS = ['Serviços', 'Produtos', 'Contratos de manutenção', 'Outros'];
+const catList = (type, cur) => { const l = type === 'pagar' ? [...(settings().expenseCats || [])] : INCOME_CATS; if (cur && !l.includes(cur)) l.push(cur); return l; };
 const METHODS = ['PIX', 'Dinheiro', 'Cartão', 'Boleto', 'Transferência'];
 
 export function render(root) {
@@ -47,13 +50,14 @@ ACT.finFlt = d => { flt = d.v; app.refresh(); };
 function form(id, pre = {}) {
   const f = get('finance', id) || { type: tab === 'pagar' ? 'pagar' : 'receber', due: today(), ...pre };
   modal(id ? 'Lançamento' : 'Novo lançamento', `<form data-submit="saveFin" data-id="${id || ''}"><div class="fg">
-    ${F('type', 'Tipo', f.type, { type: 'select', opts: [['receber', 'A receber (entrada)'], ['pagar', 'A pagar (saída)']] })}${F('value', 'Valor (R$)', f.value ?? '', { type: 'money', req: true })}
+    ${F('type', 'Tipo', f.type, { type: 'select', opts: [['receber', 'A receber (entrada)'], ['pagar', 'A pagar (saída)']], attrs: 'data-change="finType"' })}${F('value', 'Valor (R$)', f.value ?? '', { type: 'money', req: true })}
     ${F('desc', 'Descrição', f.desc, { req: true, full: true })}
-    ${F('due', 'Vencimento', f.due, { type: 'date' })}${F('category', 'Categoria', f.category || '', { ph: 'Serviços, Compras, Combustível…' })}
+    ${F('due', 'Vencimento', f.due, { type: 'date' })}${F('category', 'Categoria', f.category || '', { type: 'select', opts: [['', 'Escolha…'], ...catList(f.type, f.category).map(x => [x, x])] })}
     ${F('clientId', 'Cliente (opcional)', f.clientId || '', { type: 'select', opts: clientOpts(), full: true })}</div>
     <div class="btns"><button class="btn">Salvar</button></div></form>
     ${id ? `<div class="btns">${f.paid ? `${f.type === 'receber' ? receiptButtons(f) : ''}<button class="btn ghost" data-act="unpay" data-id="${id}">Desfazer baixa</button>` : `<button class="btn ok" data-act="pay" data-id="${id}">${ic('check')} Dar baixa (pago)</button>`}<button class="btn danger" data-act="deleteFin" data-id="${id}">${ic('trash')} Excluir</button></div>` : ''}`);
 }
+ACT.finType = (d, el) => { const sel = el.closest('form').elements.category, cur = sel.value; sel.innerHTML = '<option value="">Escolha…</option>' + catList(el.value, '').map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
 ACT.newFin = () => form('');
 ACT.openFin = d => form(d.id);
 ACT.saveFin = async (d, f) => { const v = readForm(f); await put('finance', { ...(get('finance', d.id) || { paid: false }), ...v }); closeModal(); app.refresh(); toast('Lançamento salvo'); };

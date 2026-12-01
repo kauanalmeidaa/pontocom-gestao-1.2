@@ -31,8 +31,11 @@ service cloud.firestore {
           && get(/databases/$(db)/documents/invites/$(request.resource.data.inviteCode)).data.createdAt > request.time.toMillis() - 1209600000
           && getAfter(/databases/$(db)/documents/invites/$(request.resource.data.inviteCode)).data.used == true )
       );
-      allow update: if isOwner(resource.data.companyId)
-        && request.resource.data.companyId == resource.data.companyId;
+      allow update: if (isOwner(resource.data.companyId)
+        && request.resource.data.companyId == resource.data.companyId)
+        // cada pessoa liga/desliga os próprios avisos da agenda (só estes dois campos)
+        || (request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmTokens', 'notify']));
       allow delete: if isOwner(resource.data.companyId) && request.auth.uid != uid;
     }
 

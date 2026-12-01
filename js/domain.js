@@ -6,7 +6,7 @@ export const PAY_METHODS = ['PIX', 'Dinheiro', 'Cartão de crédito', 'Cartão d
 export const ROLES = { dono: 'Dono / administrador', financeiro: 'Financeiro', tecnico: 'Técnico' };
 
 /* ---------- permissões por módulo ---------- */
-export const MODULES = [['dash', 'Início'], ['agenda', 'Agenda'], ['os', 'Ordens de serviço'], ['clients', 'Clientes'], ['quotes', 'Orçamentos'], ['stock', 'Estoque'], ['finance', 'Financeiro'], ['contracts', 'Contratos'], ['warranty', 'Garantias'], ['reminders', 'Lembretes'], ['reports', 'Relatórios']];
+export const MODULES = [['dash', 'Início'], ['agenda', 'Agenda'], ['os', 'Ordens de serviço'], ['clients', 'Clientes'], ['quotes', 'Orçamentos'], ['stock', 'Produtos e Serviços'], ['finance', 'Financeiro'], ['contracts', 'Contratos'], ['warranty', 'Garantias'], ['reminders', 'Lembretes'], ['reports', 'Relatórios']];
 export const PRESETS = {
   dono: { perms: MODULES.map(m => m[0]), limited: false },
   financeiro: { perms: ['dash', 'agenda', 'os', 'clients', 'quotes', 'finance', 'contracts', 'warranty', 'reminders', 'reports'], limited: false },
@@ -27,6 +27,8 @@ export const clientOpts = () => [['', 'Selecione…'], ...[...DB.clients].sort((
 export const techOpts = () => [['', 'Sem técnico'], ...DB.users.filter(u => u.role !== 'financeiro').map(u => [u.id, u.name])];
 export const userName = id => get('users', id)?.name || '';
 
+/* endereço completo do cliente em uma linha */
+export const addrLine = c => { const a = [c.address, c.number && 'nº ' + c.number, c.complement].filter(Boolean).join(', '); return [a, c.neighborhood, c.city, c.cep && 'CEP ' + c.cep].filter(Boolean).join(' – '); };
 export const itemsTotal = (items = []) => items.reduce((a, i) => a + i.qty * i.price, 0);
 export const total = o => Math.max(0, itemsTotal(o.items) - (+o.discount || 0));
 export const cost = o => (o.items || []).reduce((a, i) => a + (i.pid ? i.qty * (i.cost || 0) : 0), 0);
@@ -59,7 +61,7 @@ export async function afterSaveOS(o) {
   if (!o.id) o.id = uid();
   if (o.status === 'Concluída') {
     if (!o.stockDone) {
-      for (const i of (o.items || [])) if (i.pid && get('products', i.pid)) await addMove(i.pid, 'saida', i.qty, { osId: o.id, note: 'OS ' + pad(o.num) });
+      for (const i of (o.items || [])) if (i.pid && get('products', i.pid) && get('products', i.pid).kind !== 'servico') await addMove(i.pid, 'saida', i.qty, { osId: o.id, note: 'OS ' + pad(o.num) });
       o.stockDone = true;
     }
     if (!o.finId && total(o) > 0) {

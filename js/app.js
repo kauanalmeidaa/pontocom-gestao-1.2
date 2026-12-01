@@ -25,7 +25,7 @@ const NAV = [
   ['os', 'clip', 'Ordens de serviço', ALL, os],
   ['clients', 'users', 'Clientes', ALL, clients],
   ['quotes', 'doc', 'Orçamentos', ADM, quotes],
-  ['stock', 'box', 'Estoque', ['dono', 'tecnico'], stock],
+  ['stock', 'box', 'Produtos e Serviços', ['dono', 'tecnico'], stock],
   ['finance', 'money', 'Financeiro', ADM, finance],
   ['contracts', 'repeat', 'Contratos', ADM, contracts],
   ['warranty', 'shield', 'Garantias', ALL, warranty],
@@ -97,11 +97,21 @@ ACT.login = async (d, f) => {
   if (u && await checkPin(v.pin, u.id, u.pinHash)) startSession(u);
   else { $('#gerr').textContent = 'PIN incorreto. Tente de novo.'; f.pin.value = ''; f.pin.focus(); }
 };
-ACT.logout = async () => {
-  sessionStorage.removeItem('uid'); me.user = null; location.hash = '';
-  if (Store.cloud) { try { await Cloud.signOut(); } catch (e) {} Store.DB.users = []; return authScreen('in'); }
+/* sessão online: vale por 1 hora desde o login; depois pede e-mail e senha de novo */
+const SESSION_MS = 60 * 60 * 1000;
+const markLogin = () => { try { localStorage.setItem('loginAt', String(Date.now())); } catch (e) {} };
+const sessionExpired = () => { try { const t = +localStorage.getItem('loginAt'); return !!t && Date.now() - t > SESSION_MS; } catch (e) { return false; } };
+async function endSession(msg) {
+  sessionStorage.removeItem('uid'); try { localStorage.removeItem('loginAt'); } catch (e) {}
+  me.user = null; location.hash = ''; closeModal();
+  if (Store.cloud) { try { await Cloud.signOut(); } catch (e) {} Object.keys(Store.DB).forEach(k => { Store.DB[k] = []; }); return authScreen('in', msg); }
   loginScreen();
-};
+}
+ACT.logout = () => endSession('');
+function watchSession() {
+  const check = () => { if (Store.cloud && me.user && sessionExpired()) endSession('Sua sessão expirou (1 hora). Entre novamente para continuar.'); };
+  setInterval(check, 30000); document.addEventListener('visibilitychange', check); window.addEventListener('focus', check);
+}
 
 /* ---------- login online (Supabase) ---------- */
 const pw = (name, label, extra = '') => F(name, label, '', { req: true, type: 'password', attrs: `minlength="8" autocomplete="${extra || 'current-password'}"` });
@@ -119,7 +129,7 @@ function authScreen(mode = 'in', msg = '') {
 }
 ACT.authGoogle = async (d, b) => {
   b.disabled = true;
-  try { if (await Cloud.signInGoogle()) await afterAuth(); else b.disabled = false; }
+  try { if (await Cloud.signInGoogle()) { markLogin(); await afterAuth(); } else b.disabled = false; }
   catch (e) { b.disabled = false; const g = $('#gerr'); if (g) g.textContent = e.message; else toast(e.message); }
 };
 ACT.authMode = d => authScreen(d.m);
@@ -127,7 +137,7 @@ const busy = (f, on) => { const b = f.querySelector('button.btn'); if (b) b.disa
 const gerr = m => { $('#gerr').textContent = m || ''; };
 ACT.authIn = async (d, f) => {
   const v = readForm(f); gerr(); busy(f, true);
-  try { await Cloud.signIn(v.email.trim(), v.password); await afterAuth(); } catch (e) { gerr(e.message); busy(f, false); }
+  try { await Cloud.signIn(v.email.trim(), v.password); markLogin(); await afterAuth(); } catch (e) { gerr(e.message); busy(f, false); }
 };
 ACT.authUp = async (d, f) => {
   const v = readForm(f); gerr();
@@ -135,7 +145,7 @@ ACT.authUp = async (d, f) => {
   if (v.password !== v.password2) return gerr('As senhas não são iguais.');
   busy(f, true);
   try {
-    await Cloud.signUp(v.email.trim(), v.password); await afterAuth();
+    await Cloud.signUp(v.email.trim(), v.password); markLogin(); await afterAuth();
   } catch (e) { gerr(e.message); busy(f, false); }
 };
 ACT.authForgot = async (d, f) => {
@@ -168,10 +178,12 @@ async function afterAuth() {
   await Store.loadAll(); applyBrand(); me.user = m; startSession(m);
 }
 async function bootCloud() {
-  try { await Cloud.redirectResult(); } catch (e) {}
+  try { if ((await Cloud.redirectResult())?.user) markLogin(); } catch (e) {}
   let ses = null;
   try { ses = await Cloud.getSession(); } catch (e) {}
   if (!ses) return authScreen('in');
+  if (!localStorage.getItem('loginAt')) markLogin();   // sessões abertas antes desta regra começam a contar agora
+  if (sessionExpired()) { try { await Cloud.signOut(); } catch (e) {} localStorage.removeItem('loginAt'); return authScreen('in', 'Sua sessão expirou (1 hora). Entre novamente para continuar.'); }
   try { await afterAuth(); } catch (e) { console.error(e); authScreen('in', 'Entre novamente para continuar.'); }
 }
 function startSession(u) {
@@ -243,7 +255,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal()
   }
   applyTheme(); applyBrand();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (Store.cloud) return bootCloud();
+  if (Store.cloud) { watchSession(); return bootCloud(); }
   /* site publicado sem Firebase configurado: não mostra o modo local (PIN) para ninguém. Para abrir o modo local e fazer backup: acrescente ?local=1 ao endereço. */
   if (/[?&]local=1/.test(location.search)) sessionStorage.setItem('local', '1');
   if (sessionStorage.getItem('local') !== '1') return gate(`${gateLogo({ logo: 'assets/logo.png', company: 'PontoCom Gestão' }, 'Gestão para empresas de segurança')}<b>Login online ainda não configurado</b><p class="hint">O administrador precisa preencher o arquivo <code>js/config.js</code> com os dados do Firebase. Depois disso, esta tela passa a pedir e-mail e senha, o botão de entrar com Google e o cadastro de novas empresas.</p>`);

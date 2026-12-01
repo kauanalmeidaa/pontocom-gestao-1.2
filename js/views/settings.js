@@ -6,6 +6,7 @@ import { ROLES, types, afterSaveOS, MODULES, PRESETS, userPerms, isLimited, PAY_
 
 export function render(root) {
   const s = settings(), tl = types();
+  setTimeout(() => { if (Store.cloud) pushState(); }, 0);
   root.innerHTML = `
   <div class="card"><h3>Sua marca</h3>
     <form data-submit="saveBrand"><div class="fg">
@@ -22,6 +23,16 @@ export function render(root) {
       ${F('terms', 'Condições de garantia (padrão)', s.terms, { type: 'textarea', rows: 4, full: true })}
       ${F('contractTerms', 'Condições contratuais (padrão)', s.contractTerms || '', { type: 'textarea', rows: 5, full: true })}</div>
       <div class="btns"><button class="btn">Salvar</button>${s.logo ? `<button type="button" class="btn ghost" data-act="rmLogo">Remover logo</button>` : ''}<button type="button" class="btn ghost" data-act="resetBrand">${Store.cloud ? 'Restaurar cores padrão' : 'Restaurar logo e cores da PontoCom'}</button></div></form></div>
+
+  <div class="card"><h3>Categorias de saída (contas a pagar)</h3>
+    <div class="chips" style="flex-wrap:wrap;overflow:visible">${(s.expenseCats || []).map((c, i) => `<span class="chip" style="display:inline-flex;gap:6px;align-items:center">${esc(c)}<button type="button" data-act="rmCat" data-i="${i}" aria-label="Remover ${esc(c)}" style="border:0;background:none;color:var(--bad);padding:0;line-height:1">${ic('x')}</button></span>`).join('') || '<span class="hint">Nenhuma categoria.</span>'}</div>
+    <form data-submit="addCat" style="display:flex;gap:8px;margin-top:10px"><input name="cat" placeholder="Nova categoria (ex.: Uniformes)" required><button class="btn">Adicionar</button></form>
+    <p class="hint">Estas categorias aparecem ao lançar uma conta a pagar no Financeiro. Retirar uma categoria não muda lançamentos antigos.</p></div>
+
+  ${Store.cloud ? `<div class="card"><h3>Aviso da agenda no celular</h3>
+    <p class="hint" style="margin-top:0">Todo dia às 6h30 você recebe uma notificação com os serviços agendados para o dia. Ative em cada aparelho em que quer receber. No iPhone, abra o site pela Tela de Início (iOS 16.4 ou mais novo).</p>
+    <div class="btns" style="margin-top:0"><span class="hint" id="pushState">Verificando…</span></div>
+    <div class="btns"><button type="button" class="btn" data-act="pushOn">Ativar avisos neste aparelho</button><button type="button" class="btn ghost" data-act="pushOff">Desativar</button></div></div>` : ''}
 
   <div class="card"><h3>Usuários e permissões</h3>
     ${DB.users.map(u => `<div class="li" data-act="editUser" data-id="${u.id}"><div class="av">${ic('users')}</div><div class="lt"><b>${esc(u.name)}</b>${meta(ROLES[u.role], u.role === 'dono' ? 'acesso total' : userPerms(u).length + ' módulo(s) liberado(s)', isLimited(u) ? 'acesso limitado' : '')}</div></div>`).join('')}
@@ -49,6 +60,11 @@ export function render(root) {
 }
 
 /* ---------- marca ---------- */
+ACT.pushOn = async () => { try { await Cloud.enablePush(); toast('Avisos ativados neste aparelho'); pushState(); } catch (e) { toast(e.message); } };
+ACT.pushOff = async () => { try { await Cloud.disablePush(); toast('Avisos desativados'); pushState(); } catch (e) { toast(e.message); } };
+async function pushState() { const el = $('#pushState'); if (!el) return; try { el.textContent = (await Cloud.pushStatus()) ? 'Ativado: você recebe o aviso às 6h30.' : 'Desativado.'; } catch (e) { el.textContent = ''; } }
+ACT.addCat = async (d, f) => { const v = readForm(f).cat.trim(), s = settings(), l = s.expenseCats || []; if (!v) return; if (l.some(x => x.toLowerCase() === v.toLowerCase())) return toast('Essa categoria já existe'); await saveSettings({ ...s, expenseCats: [...l, v] }); app.refresh(); toast('Categoria adicionada'); };
+ACT.rmCat = async d => { const s = settings(); await saveSettings({ ...s, expenseCats: (s.expenseCats || []).filter((x, i) => i !== +d.i) }); app.refresh(); toast('Categoria removida'); };
 ACT.saveBrand = async (d, f) => { const v = readForm(f); v.defPay = PAY_METHODS.filter((m, i) => v['pm' + i]); PAY_METHODS.forEach((m, i) => delete v['pm' + i]); await saveSettings({ ...settings(), ...v }); ACT.applyBrand(); app.refresh(); toast('Ajustes salvos'); };
 ACT.setLogo = (d, el) => {
   const file = el.files[0]; if (!file) return;
