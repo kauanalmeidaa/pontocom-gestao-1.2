@@ -114,7 +114,7 @@ Falta, nessa ordem: banco de dados online com login (um espaço isolado por empr
 5. **Engrenagem → Configurações do projeto → Seus apps → ícone `</>` (Web)** → dê um apelido → Registrar app. Copie `apiKey`, `authDomain`, `projectId` e `appId`.
 6. No GitHub, abra `js/config.js`, clique no lápis, cole os 4 valores entre as aspas e salve (Commit).
 7. Para o botão **Continuar com Google**: **Authentication → Método de login → Google → Ativar →** escolha o e-mail de suporte do projeto → Salvar.
-8. **Authentication → Configurações → Domínios autorizados → Adicionar domínio:** `www.pontocomtech.com.br` (e `pontocomtech.com.br`).
+8. **Authentication → Configurações → Domínios autorizados → Adicionar domínio:** `app.pontocomtech.com.br` (e mantenha o `www.pontocomtech.com.br` se ainda usar).
 Com `js/config.js` vazio o site mostra o aviso "Login online ainda não configurado". O modo local antigo (PIN) só abre se você acrescentar `?local=1` ao endereço (útil para fazer backup dos dados antigos).
 
 Como funciona: cada pessoa cria conta com e-mail e senha e cria a própria empresa (espaço totalmente em branco e separado) ou entra com um código de convite gerado em **Ajustes → Usuários e permissões → Novo usuário**. Para trazer os dados do modo local, faça backup lá e use **Restaurar backup** já logado na conta online.

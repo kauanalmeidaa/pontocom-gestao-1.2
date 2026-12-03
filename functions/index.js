@@ -8,7 +8,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 initializeApp();
 
-const SITE = 'https://www.pontocomtech.com.br/#/agenda';
+const SITE = 'https://app.pontocomtech.com.br/#/agenda';
 const TZ = 'America/Sao_Paulo';
 
 exports.agendaDoDia = onSchedule({ schedule: '30 6 * * *', timeZone: TZ, region: 'southamerica-east1' }, async () => {

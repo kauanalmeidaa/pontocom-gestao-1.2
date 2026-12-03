@@ -74,7 +74,7 @@ export async function afterSaveOS(o) {
       o.equipId = e.id;
     }
   }
-  if (o.finId) { const f = get('finance', o.finId); if (f && !f.paid && f.value !== total(o)) { f.value = total(o); await put('finance', f); } }
+  if (o.finId) { const f = get('finance', o.finId); if (f && !f.paid && !f.part && f.value !== total(o)) { f.value = total(o); await put('finance', f); } }
   await put('os', o);
   return o;
 }

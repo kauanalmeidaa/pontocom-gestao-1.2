@@ -32,7 +32,7 @@ export function extenso(valor) {
   return s[0].toUpperCase() + s.slice(1);
 }
 /* "OS 0006 – Câmeras de segurança" em vez de repetir o nome do cliente */
-const refText = f => { const o = f.osId ? get('os', f.osId) : null; return o ? `OS ${pad(o.num)} – ${o.type}` : f.desc; };
+const refText = f => { const o = f.osId ? get('os', f.osId) : null; return o ? `OS ${pad(o.num)} – ${o.type}${f.part ? ' (' + f.part + ')' : ''}` : f.desc; };
 const longDate = d => parse(d).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /* ---------- peças comuns ---------- */
