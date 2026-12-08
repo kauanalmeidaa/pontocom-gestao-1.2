@@ -1,5 +1,5 @@
 /* Regras de negócio compartilhadas entre as telas */
-import { DB, get, put, uid, nextNum, settings } from './store.js';
+import { DB, get, put, del, uid, nextNum, settings } from './store.js';
 import { ic, esc, brl, pad, fmtDate, today, addDays, addMonths, daysBetween, badge, meta, me } from './util.js';
 
 export const PAY_METHODS = ['PIX', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Boleto', 'Transferência bancária'];
@@ -56,6 +56,21 @@ export async function addMove(pid, type, qty, extra = {}) {
 }
 
 /* ---------- o que acontece ao salvar uma OS ---------- */
+/* Pagamentos adiantados (sinal): o valor já recebido fica anotado na própria OS (o.recvTotal), para o saldo
+   continuar certo mesmo para quem não enxerga o financeiro (técnico). */
+export const balanceOf = o => Math.max(0, Math.round((total(o) - (+o.recvTotal || 0)) * 100) / 100);
+async function fixMainDoc(o) {      // a cobrança do fechamento da OS é sempre o saldo (total menos o já recebido)
+  if (!o.finId) return;
+  const f = get('finance', o.finId); if (!f || f.paid || f.part) return;
+  const bal = balanceOf(o);
+  if (bal <= 0) { await del('finance', f.id); o.finId = ''; }
+  else if (f.value !== bal) { f.value = bal; await put('finance', f); }
+}
+export async function syncAdv(osId) {   // recalcula o que já foi recebido adiantado e acerta o saldo
+  const o = get('os', osId); if (!o) return;
+  o.recvTotal = DB.finance.filter(f => f.osId === osId && f.type === 'receber' && f.adv && f.paid).reduce((a, f) => a + (+f.value || 0), 0);
+  await fixMainDoc(o); await put('os', o);
+}
 export async function afterSaveOS(o) {
   const s = settings();
   if (!o.id) o.id = uid();
@@ -64,8 +79,8 @@ export async function afterSaveOS(o) {
       for (const i of (o.items || [])) if (i.pid && get('products', i.pid) && get('products', i.pid).kind !== 'servico') await addMove(i.pid, 'saida', i.qty, { osId: o.id, note: 'OS ' + pad(o.num) });
       o.stockDone = true;
     }
-    if (!o.finId && total(o) > 0) {
-      const f = await put('finance', { type: 'receber', desc: `OS ${pad(o.num)} – ${clientName(o.clientId)}`, value: total(o), due: o.date || today(), paid: false, osId: o.id, clientId: o.clientId, category: 'Serviços' });
+    if (!o.finId && balanceOf(o) > 0) {
+      const f = await put('finance', { type: 'receber', desc: `OS ${pad(o.num)} – ${clientName(o.clientId)}`, value: balanceOf(o), due: o.date || today(), paid: false, osId: o.id, clientId: o.clientId, category: 'Serviços' });
       o.finId = f.id;
     }
     if (o.newEquip?.model && !o.equipId) {
@@ -74,7 +89,7 @@ export async function afterSaveOS(o) {
       o.equipId = e.id;
     }
   }
-  if (o.finId) { const f = get('finance', o.finId); if (f && !f.paid && !f.part && f.value !== total(o)) { f.value = total(o); await put('finance', f); } }
+  await fixMainDoc(o);
   await put('os', o);
   return o;
 }

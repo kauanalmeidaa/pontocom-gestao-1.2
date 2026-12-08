@@ -1,6 +1,6 @@
 /* Documentos impressos (PDF): orçamento e recibo, com a mesma identidade visual.
    Também guarda as ações do recibo (gerar PDF, WhatsApp, aviso ao dar baixa). */
-import { get, put, nextNum, settings } from './store.js';
+import { DB, get, put, nextNum, settings } from './store.js';
 import { ACT, ic, esc, brl, pad, fmtDate, addDays, parse, printHTML, waLink, modal, toast } from './util.js';
 import { total, itemsTotal, clientName, userName, addrLine } from './domain.js';
 
@@ -118,11 +118,15 @@ export function receiptDoc(f) {
   const s = settings(), c = get('clients', f.clientId) || {}, o = f.osId ? get('os', f.osId) : null;
   const when = f.paidDate || new Date().toISOString().slice(0, 10);
   const ref = refText(f);
+  const paidTo = o ? DB.finance.filter(x => x.osId === o.id && x.type === 'receber' && x.paid && ((x.paidDate || '') < when || (x.id === f.id) || ((x.paidDate || '') === when && (x.receiptNum || 0) <= (f.receiptNum || 0)))).reduce((a, x) => a + (+x.value || 0), 0) : 0;
+  const saldo = o ? Math.max(0, Math.round((total(o) - paidTo) * 100) / 100) : 0;
+  const strip2 = o && (f.part || saldo > 0) ? `<div class="dx-strip">${cell('Valor total da OS', brl(total(o)))}${cell('Recebido até esta data', brl(paidTo))}${cell('Saldo restante', saldo > 0 ? brl(saldo) : 'Quitado')}</div>` : '';
   return `<div class="dx">
   ${head('Recibo', 'Nº ' + pad(f.receiptNum), s)}
   <div class="dx-amount"><div><h4>Valor recebido</h4><div class="dx-big">${brl(f.value)}</div><p class="dx-ext">${esc(extenso(f.value))}</p></div><div class="dx-stamp">PAGO</div></div>
   <p class="dx-body">Recebemos de <b>${esc(c.name || 'cliente não informado')}</b>${c.doc ? `, documento ${esc(c.doc)}` : ''}, a importância de <b>${brl(f.value)}</b> (${esc(extenso(f.value).toLowerCase())}), referente a <b>${esc(ref)}</b>, dando plena quitação deste valor.</p>
   <div class="dx-strip">${cell('Forma de pagamento', esc(f.method || 'Não informada'))}${cell('Data do pagamento', fmtDate(when))}${cell('Ordem de serviço', o ? pad(o.num) : '–')}${cell('Serviço', esc(o ? o.type : (f.category || '–')))}</div>
+  ${strip2}
   <p class="dx-local">${esc((s.city || '').split('-')[0].trim() || 'Local')}, ${longDate(when)}.</p>
   <div class="dx-sign one"><div>${esc(s.company)}${s.doc ? `<small>${esc(s.doc)}</small>` : ''}</div></div>
   ${foot(s)}</div>`;
@@ -136,14 +140,14 @@ async function ensureNumber(f) {
 ACT.printReceipt = async d => { const f = await ensureNumber(get('finance', d.id)); printHTML(receiptDoc(f)); };
 ACT.waReceipt = async d => {
   const f = await ensureNumber(get('finance', d.id)), s = settings(), c = get('clients', f.clientId) || {};
-  const msg = `*Recibo Nº ${pad(f.receiptNum)} – ${s.company}*\nRecebemos de ${c.name || 'cliente'} o valor de *${brl(f.value)}* (${extenso(f.value).toLowerCase()}), referente a ${refText(f)}.\nForma de pagamento: ${f.method || 'não informada'} em ${fmtDate(f.paidDate)}.\n\nObrigado pela confiança!\n${s.company} – ${s.whats}`;
+  const msg = `*Recibo Nº ${pad(f.receiptNum)} – ${s.company}*\nRecebemos de ${c.name || 'cliente'} o valor de *${brl(f.value)}* (${extenso(f.value).toLowerCase()}), referente a ${refText(f)}.${f.osId && get('os', f.osId) ? (() => { const o = get('os', f.osId), p = DB.finance.filter(x => x.osId === o.id && x.type === 'receber' && x.paid).reduce((a, x) => a + (+x.value || 0), 0), r = Math.max(0, total(o) - p); return r > 0 ? `\nSaldo restante da OS: ${brl(r)}.` : '\nOS quitada.'; })() : ''}\nForma de pagamento: ${f.method || 'não informada'} em ${fmtDate(f.paidDate)}.\n\nObrigado pela confiança!\n${s.company} – ${s.whats}`;
   window.open(waLink(c.phone, msg), '_blank');
 };
 ACT.receiptPrompt = d => {
   const f = get('finance', d.id); if (!f) return;
   modal('Pagamento registrado', `<p style="margin-bottom:4px"><b>${brl(f.value)}</b> recebido${f.clientId ? ' de ' + esc(clientName(f.clientId)) : ''}.</p>
     <p class="hint" style="margin:0 0 4px">${esc(f.desc)}</p>
-    <div class="btns">${receiptButtons(f)}<button type="button" class="btn ghost" data-act="closeModal">Agora não</button></div>
+    <div class="btns">${receiptButtons(f)}<button type="button" class="btn ghost" ${d.back ? `data-act="openOS" data-id="${d.back}"` : 'data-act="closeModal"'}>${d.back ? 'Voltar para a OS' : 'Agora não'}</button></div>
     <p class="hint">O WhatsApp abre com a mensagem pronta. Para mandar o PDF, use “Recibo (PDF)”, escolha salvar como PDF e anexe na conversa.</p>`);
 };
 

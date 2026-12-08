@@ -1,10 +1,10 @@
 import { DB, get, put, del } from '../store.js';
 import { $, ACT, ic, esc, brl, fmtDate, today, addMonths, addDays, lastMonths, monthLabel, barChart, meta, badge, F, readForm, modal, closeModal, toast, app, daysBetween, pad } from '../util.js';
-import { clientOpts, clientName, sum, total } from '../domain.js';
+import { clientOpts, clientName, sum, total, balanceOf, syncAdv } from '../domain.js';
 import { settings } from '../store.js';
 import { receiptButtons } from '../docs.js';
 
-let tab = 'receber', flt = 'pendentes', gP = 1, gCat = '';
+let tab = 'receber', flt = 'pendentes';
 const INCOME_CATS = ['Serviços', 'Produtos', 'Contratos de manutenção', 'Outros'];
 const catList = (type, cur) => { const l = type === 'pagar' ? [...(settings().expenseCats || [])] : INCOME_CATS; if (cur && !l.includes(cur)) l.push(cur); return l; };
 const METHODS = ['PIX', 'Dinheiro', 'Cartão', 'Boleto', 'Transferência'];
@@ -24,36 +24,84 @@ export function render(root) {
       <div class="kpi link" data-act="finTab" data-v="gastos"><div class="k"><span class="led warn"></span>Gasto no mês</div><b>${brl(sum(inMonth.filter(f => f.type === 'pagar')))}</b><small>ver com o que gastei</small></div></div>
     <div class="toolbar"><div class="chips" style="margin:0;flex:1">${[['receber', 'A receber'], ['pagar', 'A pagar'], ['gastos', 'Gastos'], ['fluxo', 'Fluxo de caixa']].map(([k, l]) => `<button class="chip ${tab === k ? 'on' : ''}" data-act="finTab" data-v="${k}">${l}</button>`).join('')}</div>
       <button class="btn" data-act="newFin">${ic('plus')} Novo lançamento</button></div>
-    ${tab === 'fluxo' ? flow() : tab === 'gastos' ? gastos() : `<div class="chips">${[['pendentes', 'Pendentes'], ['atrasados', 'Atrasados'], ['pagos', 'Pagos'], ['todos', 'Todos']].map(([k, l]) => `<button class="chip ${flt === k ? 'on' : ''}" data-act="finFlt" data-v="${k}">${l}</button>`).join('')}</div><div class="card" id="flist">${rows(all)}</div>`}`;
+    ${tab === 'fluxo' ? flow() : `${tab === 'gastos' ? '' : `<div class="chips">${[['pendentes', 'Pendentes'], ['atrasados', 'Atrasados'], ['pagos', 'Pagos'], ['todos', 'Todos']].map(([k, l]) => `<button class="chip ${flt === k ? 'on' : ''}" data-act="finFlt" data-v="${k}">${l}</button>`).join('')}</div>`}${filterBar()}<div id="fres">${tab === 'gastos' ? gastos() : listBody()}</div>`}`;
 }
-function rows(all) {
-  const t = today();
-  const l = all.filter(f => flt === 'todos' || (flt === 'pendentes' && !f.paid) || (flt === 'pagos' && f.paid) || (flt === 'atrasados' && !f.paid && f.due < t))
-    .sort((a, b) => flt === 'pagos' ? (b.paidDate || '').localeCompare(a.paidDate || '') : (a.due || '').localeCompare(b.due || ''));
-  if (!l.length) return `<div class="empty"><b>Nada por aqui</b>${tab === 'receber' ? 'As cobranças das OS concluídas aparecem sozinhas nesta lista.' : 'Lance contas como aluguel, combustível e compras.'}</div>`;
-  return l.map(f => {
-    const late = !f.paid && f.due < t, d = daysBetween(t, f.due);
-    return `<div class="li" data-act="openFin" data-id="${f.id}"><div class="av">${ic('money')}</div><div class="lt"><b>${esc(f.desc)}</b>${meta(f.clientId ? esc(clientName(f.clientId)) : '', f.paid ? 'pago em ' + fmtDate(f.paidDate) + (f.method ? ' (' + esc(f.method) + ')' : '') : 'vence ' + fmtDate(f.due), esc(f.category))}</div>
+/* ---------- filtros e agrupamento (A receber, A pagar e Gastos) ---------- */
+const PER = [['any', 'Qualquer data'], ['mes', 'Este mês'], ['mes-1', 'Mês passado'], ['prox30', 'Próximos 30 dias'], ['3m', 'Últimos 3 meses'], ['6m', 'Últimos 6 meses'], ['ano', 'Este ano'], ['custom', 'Escolher datas']];
+const dflt = per => ({ q: '', per, from: '', to: '', cli: '', cat: '', met: '', ord: 'data', grp: 'mes', more: false });
+const FQ = { receber: dflt('any'), pagar: dflt('any'), gastos: dflt('mes') };
+const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const monthEnd = d => addDays(addMonths(d.slice(0, 8) + '01', 1), -1);
+function span(x) {
+  const t = today(), m0 = t.slice(0, 8) + '01';
+  switch (x.per) {
+    case 'mes': return [m0, monthEnd(t)];
+    case 'mes-1': { const p = addMonths(m0, -1); return [p, monthEnd(p)]; }
+    case 'prox30': return [t, addDays(t, 30)];
+    case '3m': return [addMonths(m0, -2), monthEnd(t)];
+    case '6m': return [addMonths(m0, -5), monthEnd(t)];
+    case 'ano': return [t.slice(0, 4) + '-01-01', t.slice(0, 4) + '-12-31'];
+    case 'custom': return [x.from || '', x.to || '9999-12-31'];
+    default: return ['', '9999-12-31'];
+  }
+}
+const refDate = f => (f.paid ? f.paidDate : f.due) || f.due || '';      // pago: data do pagamento; pendente: vencimento
+function applyF(list, x) {
+  const [a, b] = span(x), q = norm(x.q);
+  return list.filter(f => { const d = refDate(f); return d >= a && d <= b && (!x.cli || f.clientId === x.cli) && (!x.cat || (f.category || 'Sem categoria') === x.cat) && (!x.met || f.method === x.met)
+    && (!q || norm([f.desc, f.clientId ? clientName(f.clientId) : '', f.category, f.method, brl(f.value), f.value].join(' ')).includes(q)); });
+}
+const uniq = a => [...new Set(a.filter(Boolean))].sort((p, q) => p.localeCompare(q, 'pt-BR'));
+function filterBar() {
+  const x = FQ[tab], base = DB.finance.filter(f => tab === 'gastos' ? f.type === 'pagar' && f.paid : f.type === tab);
+  const n = (x.q ? 1 : 0) + (x.per !== dflt(tab === 'gastos' ? 'mes' : 'any').per ? 1 : 0) + (x.cli ? 1 : 0) + (x.cat ? 1 : 0) + (x.met ? 1 : 0) + (x.ord !== 'data' ? 1 : 0) + (x.grp !== 'mes' ? 1 : 0);
+  const at = k => `data-change="finF" data-k="${k}"`;
+  const cats = uniq([...base.map(f => f.category || 'Sem categoria'), ...(tab === 'pagar' || tab === 'gastos' ? settings().expenseCats || [] : [])]);
+  return `<div class="card fbar"><input type="search" class="fsearch" placeholder="Buscar por descrição, cliente, categoria, forma de pagamento ou valor" value="${esc(x.q)}" data-input="finQ" aria-label="Buscar lançamentos">
+    <div class="fg" style="margin-top:10px">${F('per', 'Período', x.per, { type: 'select', opts: PER, attrs: at('per') })}${x.per === 'custom' ? `${F('from', 'De', x.from, { type: 'date', attrs: at('from') })}${F('to', 'Até', x.to, { type: 'date', attrs: at('to') })}` : ''}</div>
+    <div class="chips" style="margin:8px 0 0"><button type="button" class="chip ${x.more ? 'on' : ''}" data-act="finMore">Mais filtros${n ? ' · ' + n + ' ativo(s)' : ''}</button>${n ? '<button type="button" class="chip" data-act="finClear">Limpar filtros</button>' : ''}</div>
+    ${x.more ? `<div class="fg" style="margin-top:10px">${tab === 'receber' ? F('cli', 'Cliente', x.cli, { type: 'select', opts: [['', 'Todos os clientes'], ...DB.clients.map(c => [c.id, c.name]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))], attrs: at('cli') }) : ''}
+      ${F('cat', 'Categoria', x.cat, { type: 'select', opts: [['', 'Todas as categorias'], ...cats.map(c => [c, c])], attrs: at('cat') })}
+      ${F('met', 'Forma de pagamento', x.met, { type: 'select', opts: [['', 'Todas'], ...uniq([...METHODS, ...base.map(f => f.method)]).map(m => [m, m])], attrs: at('met') })}
+      ${tab === 'gastos' ? '' : `${F('ord', 'Ordenar por', x.ord, { type: 'select', opts: [['data', 'Data (padrão)'], ['recente', 'Mais recentes primeiro'], ['valor', 'Maior valor'], ['nome', 'Nome (A–Z)']], attrs: at('ord') })}
+      ${F('grp', 'Agrupar por', x.grp, { type: 'select', opts: [['mes', 'Mês'], [tab === 'receber' ? 'cli' : 'cat', tab === 'receber' ? 'Cliente' : 'Categoria'], ['none', 'Sem agrupar']], attrs: at('grp') })}`}</div>` : ''}</div>`;
+}
+ACT.finF = (d, el) => { FQ[tab][d.k] = el.value; if (d.k === 'per' && el.value === 'custom') FQ[tab].more = FQ[tab].more; app.refresh(); };
+ACT.finQ = (d, el) => { FQ[tab].q = el.value; const r = $('#fres'); if (r) r.innerHTML = tab === 'gastos' ? gastos() : listBody(); };
+ACT.finMore = () => { FQ[tab].more = !FQ[tab].more; app.refresh(); };
+ACT.finClear = () => { FQ[tab] = { ...dflt(tab === 'gastos' ? 'mes' : 'any'), more: FQ[tab].more }; app.refresh(); };
+
+function finRow(f) {
+  const t = today(), late = !f.paid && f.due < t, d = daysBetween(t, f.due);
+  return `<div class="li" data-act="openFin" data-id="${f.id}"><div class="av">${ic('money')}</div><div class="lt"><b>${esc(f.desc)}</b>${meta(f.clientId ? esc(clientName(f.clientId)) : '', f.paid ? 'pago em ' + fmtDate(f.paidDate) + (f.method ? ' (' + esc(f.method) + ')' : '') : 'vence ' + fmtDate(f.due), esc(f.category))}</div>
       <div class="rt"><span class="v">${brl(f.value)}</span>${f.paid ? badge('Pago', 'ok') : late ? badge('Atrasado ' + (-d) + 'd', 'bad') : d <= 3 ? badge('Vence em breve', 'warn') : badge('Pendente', 'info')}</div></div>`;
-  }).join('');
+}
+function listBody() {
+  const t = today(), x = FQ[tab];
+  let l = applyF(DB.finance.filter(f => f.type === tab), x).filter(f => flt === 'todos' || (flt === 'pendentes' && !f.paid) || (flt === 'pagos' && f.paid) || (flt === 'atrasados' && !f.paid && f.due < t));
+  const byDate = (a, b) => flt === 'pagos' ? (b.paidDate || '').localeCompare(a.paidDate || '') : (a.due || '').localeCompare(b.due || '');
+  l = l.sort(x.ord === 'recente' ? (a, b) => refDate(b).localeCompare(refDate(a)) : x.ord === 'valor' ? (a, b) => b.value - a.value || byDate(a, b) : x.ord === 'nome' ? (a, b) => a.desc.localeCompare(b.desc, 'pt-BR') : byDate);
+  if (!l.length) return `<div class="empty"><b>${DB.finance.some(f => f.type === tab) ? 'Nada com esses filtros' : 'Nada por aqui'}</b>${DB.finance.some(f => f.type === tab) ? 'Mude o período ou toque em “Limpar filtros”.' : tab === 'receber' ? 'As cobranças das OS concluídas aparecem sozinhas nesta lista.' : 'Lance contas como aluguel, combustível e compras.'}</div>`;
+  const head = `<div class="fsum"><b>${l.length}</b> lançamento(s) · total <b>${brl(sum(l))}</b></div>`;
+  if (x.grp === 'none') return `${head}<div class="card">${l.map(finRow).join('')}</div>`;
+  const key = f => x.grp === 'mes' ? refDate(f).slice(0, 7) : x.grp === 'cli' ? (f.clientId ? clientName(f.clientId) : 'Sem cliente') : (f.category || 'Sem categoria');
+  const g = new Map(); l.forEach(f => { const k = key(f); (g.get(k) || g.set(k, []).get(k)).push(f); });
+  let groups = [...g.entries()]; if (x.grp !== 'mes') groups.sort((a, b) => sum(b[1]) - sum(a[1]));
+  return head + groups.map(([k, items]) => `<div class="fgh"><b>${x.grp === 'mes' ? (k ? monthLabel(k) : 'Sem data') : esc(k)}</b><span>${items.length} · ${brl(sum(items))}</span></div><div class="card" style="padding:4px 8px;margin-bottom:12px">${items.map(finRow).join('')}</div>`).join('');
 }
 /* ---------- gastos: quanto já foi pago e com o quê ---------- */
-const G_OPTS = [[1, 'Este mês'], [3, 'Últimos 3 meses'], [6, 'Últimos 6 meses'], [12, 'Últimos 12 meses'], [0, 'Tudo']];
 function gastos() {
-  const start = +gP ? addMonths(today().slice(0, 8) + '01', -(+gP - 1)) : '';
-  const all = DB.finance.filter(f => f.type === 'pagar' && f.paid && (f.paidDate || '') >= start);
-  const tot = sum(all), cats = {};
+  const x = FQ.gastos, paid = DB.finance.filter(f => f.type === 'pagar' && f.paid);
+  const all = applyF(paid, { ...x, cat: '' }), tot = sum(all), cats = {};
   all.forEach(f => { const c = f.category || 'Sem categoria'; (cats[c] ||= { v: 0, n: 0 }); cats[c].v += +f.value || 0; cats[c].n++; });
   const list = Object.entries(cats).sort((a, b) => b[1].v - a[1].v), max = list[0]?.[1].v || 1;
-  const items = all.filter(f => !gCat || (f.category || 'Sem categoria') === gCat).sort((a, b) => (b.paidDate || '').localeCompare(a.paidDate || '')).slice(0, 150);
+  const items = all.filter(f => !x.cat || (f.category || 'Sem categoria') === x.cat).sort((a, b) => (b.paidDate || '').localeCompare(a.paidDate || '')).slice(0, 200);
   const aPagar = sum(DB.finance.filter(f => f.type === 'pagar' && !f.paid));
-  return `<div class="toolbar"><div class="f" style="min-width:220px">${F('gp', 'Período', gP, { type: 'select', opts: G_OPTS, attrs: 'data-change="gastoP"' })}</div></div>
-    <div class="card"><div class="k" style="display:flex;align-items:center;gap:8px;color:var(--mut)"><span class="led warn"></span>Total gasto no período</div><b style="display:block;font-size:30px;letter-spacing:-.03em;margin:6px 0 2px">${brl(tot)}</b><small style="color:var(--mut)">${all.length} pagamento(s)${aPagar ? ' · ainda a pagar: ' + brl(aPagar) : ''}</small></div>
-    <div class="card"><h3>Com o que gastei<small>toque numa categoria para ver os itens</small></h3>${list.length ? list.map(([c, x]) => `<div class="gcat ${gCat === c ? 'on' : ''}" data-act="gastoCat" data-v="${esc(c)}"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(c)} <small style="color:var(--mut)">${x.n}×</small></span><b>${brl(x.v)} <small style="color:var(--mut);font-weight:500">${Math.round(x.v / tot * 100)}%</small></b></div><div class="bar"><i style="width:${Math.max(3, Math.round(x.v / max * 100))}%"></i></div></div>`).join('') : '<div class="empty"><b>Nenhum gasto pago neste período</b>Lance uma conta em “Novo lançamento” (tipo A pagar) e dê baixa quando pagar.</div>'}</div>
-    ${list.length ? `<div class="card"><h3>${gCat ? esc(gCat) : 'Todos os gastos'}<small>${items.length} item(ns)</small></h3>${items.map(f => `<div class="li" data-act="openFin" data-id="${f.id}"><div class="av">${ic('money')}</div><div class="lt"><b>${esc(f.desc)}</b>${meta(fmtDate(f.paidDate), esc(f.category || 'Sem categoria'), f.method ? esc(f.method) : '')}</div><div class="rt"><span class="v">${brl(f.value)}</span></div></div>`).join('')}</div>` : ''}`;
+  return `<div class="card"><div class="k" style="display:flex;align-items:center;gap:8px;color:var(--mut)"><span class="led warn"></span>Total gasto no período</div><b style="display:block;font-size:30px;letter-spacing:-.03em;margin:6px 0 2px">${brl(tot)}</b><small style="color:var(--mut)">${all.length} pagamento(s)${aPagar ? ' · ainda a pagar: ' + brl(aPagar) : ''}</small></div>
+    <div class="card"><h3>Com o que gastei<small>toque numa categoria para ver os itens</small></h3>${list.length ? list.map(([c, v]) => `<div class="gcat ${x.cat === c ? 'on' : ''}" data-act="gastoCat" data-v="${esc(c)}"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(c)} <small style="color:var(--mut)">${v.n}×</small></span><b>${brl(v.v)} <small style="color:var(--mut);font-weight:500">${Math.round(v.v / tot * 100)}%</small></b></div><div class="bar"><i style="width:${Math.max(3, Math.round(v.v / max * 100))}%"></i></div></div>`).join('') : '<div class="empty"><b>Nenhum gasto pago com esses filtros</b>Mude o período ou lance uma conta em “Novo lançamento” (tipo A pagar) e dê baixa quando pagar.</div>'}</div>
+    ${list.length ? `<div class="card"><h3>${x.cat ? esc(x.cat) : 'Todos os gastos'}<small>${items.length} item(ns) · ${brl(sum(items))}</small></h3>${items.map(f => `<div class="li" data-act="openFin" data-id="${f.id}"><div class="av">${ic('money')}</div><div class="lt"><b>${esc(f.desc)}</b>${meta(fmtDate(f.paidDate), esc(f.category || 'Sem categoria'), f.method ? esc(f.method) : '')}</div><div class="rt"><span class="v">${brl(f.value)}</span></div></div>`).join('')}</div>` : ''}`;
 }
-ACT.gastoP = (d, el) => { gP = +el.value; gCat = ''; app.refresh(); };
-ACT.gastoCat = d => { gCat = gCat === d.v ? '' : d.v; app.refresh(); };
+ACT.gastoCat = d => { FQ.gastos.cat = FQ.gastos.cat === d.v ? '' : d.v; app.refresh(); };
 
 function flow() {
   const months = lastMonths(6), ahead = [1, 2].map(n => addMonths(today().slice(0, 8) + '01', n).slice(0, 7));
@@ -80,22 +128,54 @@ ACT.finType = (d, el) => { const sel = el.closest('form').elements.category, cur
 ACT.newFin = () => form('');
 ACT.openFin = d => form(d.id);
 ACT.saveFin = async (d, f) => { const v = readForm(f); await put('finance', { ...(get('finance', d.id) || { paid: false }), ...v }); closeModal(); app.refresh(); toast('Lançamento salvo'); };
-ACT.deleteFin = async d => { if (!confirm('Excluir este lançamento?')) return; await del('finance', d.id); closeModal(); app.refresh(); toast('Lançamento excluído'); };
+ACT.deleteFin = async d => { if (!confirm('Excluir este lançamento?')) return; const x0 = get('finance', d.id); await del('finance', d.id); if (x0?.adv && x0.osId) await syncAdv(x0.osId); closeModal(); app.refresh(); toast('Lançamento excluído'); };
 ACT.pay = d => {
   const f = get('finance', d.id);
   modal('Dar baixa', `<form data-submit="savePay" data-id="${f.id}"><p style="margin-bottom:12px"><b>${esc(f.desc)}</b><br>${brl(f.value)}</p><div class="fg">${F('paidDate', 'Data do pagamento', today(), { type: 'date' })}${F('method', 'Forma de pagamento', 'PIX', { type: 'select', opts: METHODS })}</div><div class="btns"><button class="btn ok">Confirmar pagamento</button></div></form>`);
 };
 ACT.savePay = async (d, f) => { const v = readForm(f), x = get('finance', d.id); x.paid = true; x.paidDate = v.paidDate; x.method = v.method; await put('finance', x); closeModal(); app.refresh(); toast('Baixa registrada'); if (x.type === 'receber') ACT.receiptPrompt({ id: x.id }); };
-ACT.unpay = async d => { const x = get('finance', d.id); x.paid = false; x.paidDate = ''; x.method = ''; await put('finance', x); closeModal(); app.refresh(); toast('Baixa desfeita'); };
+ACT.unpay = async d => { const x = get('finance', d.id); x.paid = false; x.paidDate = ''; x.method = ''; await put('finance', x); if (x.adv && x.osId) await syncAdv(x.osId); closeModal(); app.refresh(); toast('Baixa desfeita'); };
 
 /* ---------- cobrança da OS: já pagou, paga depois ou parcelado ---------- */
 const planDocs = o => DB.finance.filter(f => f.osId === o.id && f.type === 'receber');
-/* botões extras na tela da OS (parcelas e forma de pagamento) */
-export function planButtons(o) {
-  const docs = planDocs(o); if (!docs.length) return '';
-  const any = docs.some(f => f.paid), main = get('finance', o.finId);
-  return `<div class="btns">${docs.length > 1 ? `<p class="hint" style="width:100%;margin:0">Parcelado: ${docs.filter(f => f.paid).length} de ${docs.length} recebido(s) · falta receber ${brl(sum(docs.filter(f => !f.paid)))}</p><button type="button" class="btn ghost" data-act="seePlan">${ic('money')} Ver parcelas no financeiro</button>` : ''}${!any && main ? `<button type="button" class="btn ghost" data-act="chargePrompt" data-id="${main.id}" data-back="${o.id}">${ic('money')} Forma de pagamento / parcelar</button>` : ''}</div>`;
+/* cartão "Pagamentos desta OS": sinal, recibos e saldo, direto na tela da OS */
+export function osMoney(o) {
+  const docs = planDocs(o).sort((a, b) => (b.paid - a.paid) || (a.paidDate || a.due || '').localeCompare(b.paidDate || b.due || ''));
+  const tot = total(o), got = sum(docs.filter(f => f.paid)), bal = Math.max(0, Math.round((tot - got) * 100) / 100);
+  const pct = tot ? Math.min(100, Math.round(got / tot * 100)) : 0, main = o.finId ? get('finance', o.finId) : null;
+  const canPlan = main && !main.paid && !docs.some(g => g.paid && g.grp);
+  const row = f => `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;padding:8px 0;border-top:1px solid var(--bd)"><div><b>${esc(f.part || (f.paid ? 'Pagamento' : 'Saldo a receber'))} – ${brl(f.value)}</b><div style="font-size:12.5px;color:var(--mut)">${f.paid ? `Recebido em ${fmtDate(f.paidDate)}${f.method ? ' · ' + esc(f.method) : ''}` : `Vence ${fmtDate(f.due)}`}</div></div><div class="btns" style="margin:0">${f.paid ? receiptButtons(f) : `<button type="button" class="btn ok" data-act="pay" data-id="${f.id}">${ic('check')} Receber</button>`}</div></div>`;
+  return `<div class="card" style="margin-bottom:12px"><h3>Pagamentos desta OS<small>total ${brl(tot)} · recebido ${brl(got)} · falta ${brl(bal)}</small></h3>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    ${docs.length ? docs.map(row).join('') : '<p class="hint" style="margin:8px 0 0">Quando o cliente pagar o sinal (ex.: 50% para reservar a agenda e comprar o material), toque em “Receber sinal / pagamento” e já emita o recibo.</p>'}
+    <div class="btns">${bal > 0 ? `<button type="button" class="btn" data-act="recvOS" data-id="${o.id}">${ic('money')} Receber sinal / pagamento</button>` : ''}${canPlan && bal > 0 ? `<button type="button" class="btn ghost" data-act="chargePrompt" data-id="${main.id}" data-back="${o.id}">Parcelar o saldo</button>` : ''}${docs.length > 1 && docs.some(f => f.grp) ? `<button type="button" class="btn ghost" data-act="seePlan">Ver parcelas no financeiro</button>` : ''}</div>
+    <p class="hint" style="margin:6px 0 0">Os valores usam a OS já salva. Se mudou os itens, salve a OS antes de receber.</p></div>`;
 }
+/* receber sinal ou pagamento adiantado, antes de concluir a OS */
+ACT.recvOS = d => {
+  const o = get('os', d.id); if (!o) return;
+  const bal = balanceOf(o), first = !(+o.recvTotal), def = first ? Math.round(bal * 50) / 100 : bal, M = METHODS.map(x => [x, x]);
+  modal('Receber pagamento', `<form data-submit="saveRecv" data-id="${o.id}" data-bal="${bal}">
+    <p style="margin-bottom:2px"><b>OS ${pad(o.num)} – ${esc(clientName(o.clientId))}</b></p>
+    <p class="hint" style="margin:0 0 10px">Total ${brl(total(o))} · já recebido ${brl(o.recvTotal || 0)} · <b>falta ${brl(bal)}</b></p>
+    <div class="chips" style="flex-wrap:wrap;overflow:visible">${[30, 50].map(p => `<button type="button" class="chip" data-act="recvPct" data-v="${p}">${p}% (${brl(Math.round(bal * p) / 100)})</button>`).join('')}<button type="button" class="chip" data-act="recvPct" data-v="100">Tudo (${brl(bal)})</button></div>
+    <div class="fg">${F('value', 'Valor recebido (R$)', def, { type: 'money' })}${F('part', 'Referente a', first ? 'Sinal' : 'Pagamento', { type: 'select', opts: [['Sinal', 'Sinal (reserva da agenda e material)'], ['Pagamento', 'Pagamento parcial'], ['Pagamento final', 'Pagamento final']] })}
+    ${F('paidDate', 'Data do pagamento', today(), { type: 'date' })}${F('method', 'Forma de pagamento', 'PIX', { type: 'select', opts: M })}</div>
+    <div class="btns"><button class="btn ok">${ic('check')} Registrar e emitir recibo</button><button type="button" class="btn ghost" data-act="openOS" data-id="${o.id}">Voltar</button></div></form>`);
+};
+ACT.recvPct = (d, el) => {
+  const f = el.closest('form'), bal = +f.dataset.bal; f.elements.value.value = String(Math.round(bal * +d.v) / 100).replace('.', ',');
+  f.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b === el));
+};
+ACT.saveRecv = async (d, form) => {
+  const x = readForm(form), o = get('os', d.id), bal = +form.dataset.bal, val = Math.round((+x.value || 0) * 100) / 100;
+  if (!(val > 0)) return toast('Informe o valor recebido.');
+  if (val > bal + 0.005) return toast('O valor passa do que falta receber (' + brl(bal) + ').');
+  const f = await put('finance', { type: 'receber', desc: `OS ${pad(o.num)} – ${clientName(o.clientId)} – ${x.part}`, value: val, due: x.paidDate, paid: true, paidDate: x.paidDate, method: x.method, osId: o.id, clientId: o.clientId, category: 'Serviços', part: x.part, adv: true });
+  await syncAdv(o.id);
+  app.refresh(); toast('Pagamento registrado');
+  ACT.receiptPrompt({ id: f.id, back: o.id });
+};
 ACT.seePlan = () => { closeModal(); tab = 'receber'; flt = 'todos'; if (location.hash === '#/finance') app.refresh(); else location.hash = '#/finance'; };
 ACT.payLater = d => d.back ? ACT.openOS({ id: d.back }) : closeModal();
 
@@ -115,11 +195,11 @@ function buildPlan(tot, x) {
 ACT.chargePrompt = d => {
   const f = get('finance', d.id); if (!f) return;
   const o = f.osId ? get('os', f.osId) : null;
-  if (o && planDocs(o).some(g => g.paid)) return toast('Já existe pagamento recebido nesta OS. Ajuste cada parcela no Financeiro.');
-  const tot = o ? total(o) : +f.value, t = today(), M = METHODS.map(x => [x, x]);
+  if (o && planDocs(o).some(g => g.paid && g.grp)) return toast('Já existe parcela recebida nesta OS. Ajuste cada parcela no Financeiro.');
+  const tot = o ? balanceOf(o) : +f.value, t = today(), M = METHODS.map(x => [x, x]);
   modal('Pagamento da OS', `<form data-submit="savePlan" data-id="${f.id}" data-back="${o ? o.id : ''}" data-tot="${tot}">
     <p style="margin-bottom:2px"><b>${esc(f.desc.split(' – Parcela')[0].split(' – Entrada')[0])}</b></p>
-    <p class="hint" style="margin:0 0 12px">Valor total: <b>${brl(tot)}</b>. Só entra no que você recebeu quando for pago.</p>
+    <p class="hint" style="margin:0 0 12px">${o && +o.recvTotal ? `Total da OS ${brl(total(o))} · já recebido ${brl(o.recvTotal)} · <b>falta ${brl(tot)}</b>` : `Valor total: <b>${brl(tot)}</b>`}. Só entra no que você recebeu quando for pago.</p>
     <input type="hidden" name="mode" value="now">
     <div class="chips" style="flex-wrap:wrap;overflow:visible">${[['now', 'Já pagou'], ['later', 'Vai pagar depois'], ['parc', 'Parcelado']].map(([k, l], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-act="payMode" data-v="${k}">${l}</button>`).join('')}</div>
     <div data-pm="now"><div class="fg">${F('paidDate', 'Data do pagamento', t, { type: 'date' })}${F('method', 'Forma de pagamento', 'PIX', { type: 'select', opts: M })}</div></div>

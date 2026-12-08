@@ -3,7 +3,7 @@ import { $, $$, ACT, ic, esc, brl, fmtDate, today, pad, F, readForm, modal, clos
 import { OS_ST, types, clientOpts, techOpts, clientName, userName, total, osRow, afterSaveOS, limited, can, addMove } from '../domain.js';
 import { itemsEditor, readItems, recalc } from '../items.js';
 import { osPayButtons, osDoc, docTexts, defaultTexts } from '../docs.js';
-import { planButtons } from './finance.js';
+import { osMoney } from './finance.js';
 
 let filter = 'Todas', q = '', ed = {};
 /* acesso limitado: só as OS dele que ainda estão em aberto */
@@ -39,7 +39,7 @@ export function osForm(id, pre = {}) {
   ed = { before: [...(o.before || [])], after: [...(o.after || [])], sigDirty: false, cleared: false };
   const cl = o.checklist || checklistFor(o.type);
   modal(id ? `OS ${pad(o.num)}` : 'Nova OS', `<div class="tabs" role="tablist"><button type="button" class="tab on" data-act="osTab" data-t="dados">Dados da OS</button><button type="button" class="tab" data-act="osTab" data-t="consumo">Material de consumo</button></div>
-  <div id="tabDados"><form data-submit="saveOS" data-id="${id || ''}">
+  <div id="tabDados">${id && can('finance') ? osMoney(o) : ''}<form data-submit="saveOS" data-id="${id || ''}">
     <input type="hidden" name="quoteId" value="${esc(o.quoteId || '')}">
     <div class="fg">
       ${F('clientId', 'Cliente', o.clientId, { type: 'select', opts: clientOpts(), req: true, attrs: 'data-change="osClient"' })}
@@ -68,7 +68,6 @@ export function osForm(id, pre = {}) {
     <div class="fg" style="margin-top:8px">${F('signedBy', 'Nome de quem assinou', o.signedBy || '')}<div class="f"><label>&nbsp;</label><button type="button" class="btn ghost block" data-act="clearSig">Limpar assinatura</button></div></div>
     <div class="btns"><button class="btn">Salvar OS</button></div>
     ${id ? `<div class="btns"><button type="button" class="btn ghost" data-act="printOS" data-id="${id}">${ic('print')} PDF / imprimir</button><button type="button" class="btn ok" data-act="waOS" data-id="${id}">${ic('wa')} WhatsApp</button>${me.user.role === 'dono' ? `<button type="button" class="btn danger" data-act="deleteOS" data-id="${id}">${ic('trash')} Excluir</button>` : ''}</div>` : ''}
-    ${id && o.finId && can('finance') ? osPayButtons(get('finance', o.finId)) + planButtons(o) : ''}
   </form></div>
   <div id="tabConsumo" data-id="${id || ''}" hidden></div>`, { wide: true });
   initSig(o.signature); thumbs(); recalc($('#modal form')); renderConsumo(id);
