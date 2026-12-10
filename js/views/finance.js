@@ -1,7 +1,7 @@
 import { DB, get, put, del } from '../store.js';
 import { $, ACT, ic, esc, brl, fmtDate, today, addMonths, addDays, lastMonths, monthLabel, barChart, meta, badge, F, readForm, modal, closeModal, toast, app, daysBetween, pad } from '../util.js';
-import { clientOpts, clientName, sum, total, balanceOf, syncAdv } from '../domain.js';
-import { settings } from '../store.js';
+import { clientOpts, clientName, sum, total, balanceOf, syncAdv, bankBalance, can } from '../domain.js';
+import { settings, saveSettings } from '../store.js';
 import { receiptButtons } from '../docs.js';
 
 let tab = 'receber', flt = 'pendentes';
@@ -16,7 +16,9 @@ export function render(root) {
   const late = rec.filter(f => f.due < t);
   const month = t.slice(0, 7);
   const inMonth = DB.finance.filter(f => f.paid && (f.paidDate || '').slice(0, 7) === month);
+  const bank = bankBalance();
   root.innerHTML = `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div class="kpi link" data-act="bankSet"><div class="k"><span class="led ${bank && bank.value < 0 ? 'bad' : 'ok'}"></span>Saldo em conta</div><b>${bank ? brl(bank.value) : 'Informar'}</b><small>${bank ? 'previsto ' + brl(bank.value + sum(rec) - sum(pay)) + ' · toque p/ conferir' : 'toque e informe o saldo do banco'}</small></div>
       <div class="kpi"><div class="k"><span class="led info"></span>A receber</div><b>${brl(sum(rec))}</b><small>${rec.length} lançamento(s)</small></div>
       <div class="kpi"><div class="k"><span class="led ${late.length ? 'bad' : 'ok'}"></span>Em atraso</div><b>${brl(sum(late))}</b><small>${late.length} cobrança(s)</small></div>
       <div class="kpi"><div class="k"><span class="led warn"></span>A pagar</div><b>${brl(sum(pay))}</b><small>${pay.length} conta(s)</small></div>
@@ -119,15 +121,30 @@ function form(id, pre = {}) {
   modal(id ? 'Lançamento' : 'Novo lançamento', `<form data-submit="saveFin" data-id="${id || ''}"><div class="fg">
     ${F('type', 'Tipo', f.type, { type: 'select', opts: [['receber', 'A receber (entrada)'], ['pagar', 'A pagar (saída)']], attrs: 'data-change="finType"' })}${F('value', 'Valor (R$)', f.value ?? '', { type: 'money', req: true })}
     ${F('desc', 'Descrição', f.desc, { req: true, full: true })}
+    ${f.paid ? '' : `<input type="hidden" name="situ" value="pend"><div class="f full"><label>Situação</label><div class="chips" style="margin:0;flex-wrap:wrap;overflow:visible"><button type="button" class="chip on" data-act="finSit" data-v="pend" id="sitPend">${f.type === 'pagar' ? 'Ainda vou pagar' : 'Ainda vou receber'}</button><button type="button" class="chip" data-act="finSit" data-v="paid" id="sitPaid">${f.type === 'pagar' ? 'Já foi pago' : 'Já recebi'}</button></div></div>
+    <div data-sit="paid" hidden style="grid-column:1/-1"><div class="fg">${F('paidDate', 'Data do pagamento', today(), { type: 'date' })}${F('method', 'Forma de pagamento', 'PIX', { type: 'select', opts: METHODS.map(m => [m, m]) })}</div><p class="hint" style="margin:6px 0 0">Já entra como pago e acerta o saldo da conta. Não precisa dar baixa depois.</p></div>`}
     ${F('due', 'Vencimento', f.due, { type: 'date' })}${F('category', 'Categoria', f.category || '', { type: 'select', opts: [['', 'Escolha…'], ...catList(f.type, f.category).map(x => [x, x])] })}
     ${F('clientId', 'Cliente (opcional)', f.clientId || '', { type: 'select', opts: clientOpts(), full: true })}</div>
     <div class="btns"><button class="btn">Salvar</button></div></form>
     ${id ? `<div class="btns">${f.paid ? `${f.type === 'receber' ? receiptButtons(f) : ''}<button class="btn ghost" data-act="unpay" data-id="${id}">Desfazer baixa</button>` : `<button class="btn ok" data-act="pay" data-id="${id}">${ic('check')} Dar baixa (pago)</button>`}<button class="btn danger" data-act="deleteFin" data-id="${id}">${ic('trash')} Excluir</button></div>` : ''}`);
 }
-ACT.finType = (d, el) => { const sel = el.closest('form').elements.category, cur = sel.value; sel.innerHTML = '<option value="">Escolha…</option>' + catList(el.value, '').map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
+ACT.finSit = (d, el) => {
+  const f = el.closest('form'); f.elements.situ.value = d.v;
+  f.querySelectorAll('[data-act=finSit]').forEach(b => b.classList.toggle('on', b === el));
+  f.querySelectorAll('[data-sit]').forEach(p => p.hidden = d.v !== 'paid');
+};
+ACT.finType = (d, el) => {
+  const pg = $('#sitPend', el.closest('form')), pd = $('#sitPaid', el.closest('form'));
+  if (pg) { pg.textContent = el.value === 'pagar' ? 'Ainda vou pagar' : 'Ainda vou receber'; pd.textContent = el.value === 'pagar' ? 'Já foi pago' : 'Já recebi'; } const sel = el.closest('form').elements.category, cur = sel.value; sel.innerHTML = '<option value="">Escolha…</option>' + catList(el.value, '').map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
 ACT.newFin = () => form('');
 ACT.openFin = d => form(d.id);
-ACT.saveFin = async (d, f) => { const v = readForm(f); await put('finance', { ...(get('finance', d.id) || { paid: false }), ...v }); closeModal(); app.refresh(); toast('Lançamento salvo'); };
+ACT.saveFin = async (d, f) => {
+  const { situ, paidDate, method, ...v } = readForm(f), paid = situ === 'paid';
+  if (paid && !paidDate) return toast('Informe a data do pagamento.');
+  const x = await put('finance', { ...(get('finance', d.id) || { paid: false }), ...v, ...(paid ? { paid: true, paidDate, method } : {}) });
+  closeModal(); app.refresh(); toast(paid ? (x.type === 'pagar' ? 'Saída salva e já marcada como paga' : 'Entrada salva e já marcada como recebida') : 'Lançamento salvo');
+  if (paid && x.type === 'receber') ACT.receiptPrompt({ id: x.id });
+};
 ACT.deleteFin = async d => { if (!confirm('Excluir este lançamento?')) return; const x0 = get('finance', d.id); await del('finance', d.id); if (x0?.adv && x0.osId) await syncAdv(x0.osId); closeModal(); app.refresh(); toast('Lançamento excluído'); };
 ACT.pay = d => {
   const f = get('finance', d.id);
@@ -164,7 +181,7 @@ ACT.recvOS = d => {
     <div class="btns"><button class="btn ok">${ic('check')} Registrar e emitir recibo</button><button type="button" class="btn ghost" data-act="openOS" data-id="${o.id}">Voltar</button></div></form>`);
 };
 ACT.recvPct = (d, el) => {
-  const f = el.closest('form'), bal = +f.dataset.bal; f.elements.value.value = String(Math.round(bal * +d.v) / 100).replace('.', ',');
+  const f = el.closest('form'), bal = +f.dataset.bal; f.elements.value.value = String(Math.round(bal * +d.v) / 100);
   f.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b === el));
 };
 ACT.saveRecv = async (d, form) => {
@@ -256,4 +273,24 @@ ACT.savePlan = async (d, form) => {
   app.refresh();
   toast(x.mode === 'now' ? 'Pagamento registrado' : x.mode === 'later' ? 'Cobrança agendada para ' + fmtDate(f.due) : 'Parcelamento lançado no financeiro');
   if (paidId) ACT.receiptPrompt({ id: paidId }); else d.back ? ACT.openOS({ id: d.back }) : closeModal();
+};
+
+/* ---------- saldo da conta da empresa ---------- */
+ACT.bankSet = () => {
+  if (!can('settings')) return toast('Só o dono ajusta o saldo da conta.');
+  const b = bankBalance(), log = settings().bankLog || [];
+  modal('Saldo da conta da empresa', `<form data-submit="saveBank">
+    ${b ? `<p style="margin:0 0 4px">O app calcula hoje: <b style="font-size:18px">${brl(b.value)}</b></p><p class="hint" style="margin:0 0 12px">Saldo informado em ${fmtDate(b.date)}: ${brl(b.base)} · depois entraram ${brl(b.in)} e saíram ${brl(b.out)} (${b.n} baixa(s)).</p>` : `<p class="hint" style="margin:0 0 12px">Informe quanto tem hoje na conta da empresa. A partir daí, cada recebimento soma e cada pagamento com baixa subtrai, e o saldo acompanha o banco.</p>`}
+    <div class="fg">${F('real', b ? 'Saldo atual no banco (R$)' : 'Saldo atual na conta (R$)', '', { type: 'money', req: true, full: true })}</div>
+    <div class="card" style="background:var(--panel2);margin:10px 0 0"><b style="font-size:13px">Para o saldo bater com o banco</b><ol style="margin:6px 0 0 18px;padding:0;font-size:13px;color:var(--mut);line-height:1.5"><li>Antes de salvar, dê baixa no que já saiu ou entrou na conta e ainda não está lançado.</li><li>Olhe o saldo no app do banco e digite aqui.</li><li>De tempos em tempos (uma vez por semana, por exemplo), confira de novo. Se o app calcular diferente do banco, falta lançar algo, como tarifa ou PIX sem registro.</li></ol></div>
+    <div class="btns"><button class="btn ok">${ic('check')} Salvar saldo</button></div></form>
+    ${log.length ? `<div class="card" style="margin-top:10px"><b style="font-size:13px">Últimas conferências</b>${log.slice(0, 5).map(l => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 0;border-top:1px solid var(--bd)"><span>${fmtDate(l.date)} · banco ${brl(l.real)}</span><span style="color:${l.diff ? 'var(--bad,#dc2626)' : 'var(--mut)'}">${l.app === null ? 'saldo inicial' : l.diff ? 'diferença ' + brl(l.diff) : 'bateu'}</span></div>`).join('')}</div>` : ''}`);
+};
+ACT.saveBank = async (d, f) => {
+  const real = Math.round((+readForm(f).real) * 100) / 100, b = bankBalance(), s = settings();
+  if (!Number.isFinite(real)) return toast('Informe o saldo.');
+  const entry = { date: today(), at: new Date().toISOString(), real, app: b ? b.value : null, diff: b ? Math.round((real - b.value) * 100) / 100 : 0 };
+  await saveSettings({ ...s, bank: { value: real, date: entry.date, at: entry.at }, bankLog: [entry, ...(s.bankLog || [])].slice(0, 12) });
+  closeModal(); app.refresh();
+  toast(b && entry.diff ? `Saldo ajustado. O app calculava ${brl(b.value)}, diferença de ${brl(entry.diff)}` : 'Saldo da conta salvo');
 };

@@ -1,6 +1,6 @@
 import { DB } from '../store.js';
 import { ic, brl, fmtDate, today, lastMonths, monthLabel, barChart, me, esc, pad, meta } from '../util.js';
-import { total, stockLow, reminders, osRow, sum, can, limited } from '../domain.js';
+import { total, stockLow, reminders, osRow, sum, can, limited, bankBalance } from '../domain.js';
 
 const kpi = (tone, label, value, sub = '', link = '') =>
   `<div class="kpi ${link ? 'link' : ''}" ${link ? `onclick="location.hash='${link}'"` : ''}><div class="k"><span class="led ${tone}"></span>${label}</div><b>${value}</b><small>${sub}</small></div>`;
@@ -15,7 +15,7 @@ export function render(root) {
   const late = rec.filter(f => f.due < t);
   const mk = t.slice(0, 7);
   const fat = DB.os.filter(o => o.status === 'Concluída' && (o.date || '').slice(0, 7) === mk).reduce((a, o) => a + total(o), 0);
-  const mrr = DB.contracts.filter(c => c.status === 'Ativo').reduce((a, c) => a + (+c.value || 0), 0);
+  const bank = bankBalance();
   const hoje = os.filter(o => o.date === t && o.status !== 'Cancelada').sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const low = stockLow(), rem = can('reminders') ? reminders() : [];
   const months = lastMonths(6);
@@ -26,7 +26,7 @@ export function render(root) {
   const kpis = fin
     ? kpi('ok', 'Faturado no mês', brl(fat), 'OS concluídas', '#/reports') + kpi('info', 'A receber', brl(sum(rec)), rec.length + ' lançamento(s)', '#/finance') +
       kpi(late.length ? 'bad' : 'ok', 'Em atraso', brl(sum(late)), late.length + ' cobrança(s)', '#/finance') + kpi('warn', 'A pagar', brl(sum(pay)), pay.length + ' conta(s)', '#/finance') +
-      kpi('info', 'OS em aberto', open.length, 'abertas e em andamento', '#/os') + kpi('ok', 'Receita recorrente', brl(mrr), 'contratos ativos por mês', '#/contracts')
+      kpi('info', 'OS em aberto', open.length, 'abertas e em andamento', '#/os') + `<div class="kpi link" data-act="bankSet"><div class="k"><span class="led ${bank && bank.value < 0 ? 'bad' : 'ok'}"></span>Saldo em conta</div><b>${bank ? brl(bank.value) : 'Informar'}</b><small>${bank ? 'conta da empresa · toque para conferir' : 'toque e informe o saldo do banco'}</small></div>`
     : kpi('info', 'Minhas OS em aberto', open.length, '', '#/os') + kpi('warn', 'Visitas hoje', hoje.length, '', '#/agenda') + kpi(low.length ? 'bad' : 'ok', 'Estoque baixo', low.length, 'produtos', '#/stock');
 
   root.innerHTML = `

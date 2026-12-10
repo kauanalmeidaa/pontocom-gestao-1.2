@@ -10,5 +10,5 @@ export const CLOUD = {
   appId: '1:945432252131:web:d9c5af03a9bfdd9cd2bfd6',
   messagingSenderId: '945432252131',
   // Aviso da agenda às 6h30: cole aqui a chave Web Push (Firebase → Configurações do projeto → Cloud Messaging → Certificados push da Web → Gerar par de chaves). Veja o LEIA-ME.
-  vapidKey: 'BJTXt2mohb04nhgr0qE4iFAxKzJc-AuMWQB-EdmI1OA0fux3Bsd2NcqJYfo47U5NrAiHWpFGxGecjGwH5S3PXtw'
+  vapidKey: ''
 };

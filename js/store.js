@@ -11,6 +11,8 @@ export const DB = Object.fromEntries(COLS.map(c => [c, []]));
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 export const DEFAULTS = {
+  bank: null,                  // saldo da conta da empresa conferido pelo dono: { value, date, at }
+  bankLog: [],
   company: 'PontoCom Tecnologia',
   whats: '(88) 98170-5071',
   city: 'Senador Pompeu - CE',
@@ -63,9 +65,15 @@ export function open() {
     r.onerror = () => err(r.error);
   });
 }
-export async function loadAll() { if (cloud) return Cloud.loadAll(DB, COLS); for (const c of COLS) DB[c] = await req(st(c).getAll()); }
+const PAGOS = new Set();     // ids já baixados quando o sistema abriu (para saber o que foi baixado depois)
+const markPagos = () => { PAGOS.clear(); DB.finance.forEach(f => f.paid && PAGOS.add(f.id)); };
+export async function loadAll() { if (cloud) await Cloud.loadAll(DB, COLS); else for (const c of COLS) DB[c] = await req(st(c).getAll()); markPagos(); }
 export async function put(c, o) {
   if (!o.id) o.id = uid();
+  if (c === 'finance') {      // guarda o momento da baixa: é com ele que o saldo da conta sabe o que entrou/saiu depois da conferência
+    if (!o.paid) { delete o.paidAt; PAGOS.delete(o.id); }
+    else if (!PAGOS.has(o.id)) { PAGOS.add(o.id); o.paidAt = new Date().toISOString(); }   // acabou de ser baixado
+  }
   if (cloud) await Cloud.put(c, o); else await req(st(c, 'readwrite').put(o));
   const i = DB[c].findIndex(x => x.id === o.id);
   if (i >= 0) DB[c][i] = o; else DB[c].push(o);
