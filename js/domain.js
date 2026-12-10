@@ -59,10 +59,14 @@ export async function addMove(pid, type, qty, extra = {}) {
 /* Pagamentos adiantados (sinal): o valor já recebido fica anotado na própria OS (o.recvTotal), para o saldo
    continuar certo mesmo para quem não enxerga o financeiro (técnico). */
 /* Saldo da conta da empresa = último saldo conferido no banco + entradas pagas depois − saídas pagas depois */
+export function bankMoves() {      // baixas feitas depois do último saldo conferido (entradas e saídas), da mais nova para a mais antiga
+  const b = settings().bank; if (!b || b.value === undefined) return [];
+  const after = f => f.paidAt ? f.paidAt > b.at : (f.paidDate || '') > b.date;
+  return DB.finance.filter(f => f.paid && after(f)).sort((x, y) => (y.paidAt || y.paidDate || '').localeCompare(x.paidAt || x.paidDate || ''));
+}
 export function bankBalance() {
   const b = settings().bank; if (!b || b.value === undefined) return null;
-  const after = f => f.paidAt ? f.paidAt > b.at : (f.paidDate || '') > b.date;
-  const mv = DB.finance.filter(f => f.paid && after(f)), inn = sum(mv.filter(f => f.type === 'receber')), out = sum(mv.filter(f => f.type === 'pagar'));
+  const mv = bankMoves(), inn = sum(mv.filter(f => f.type === 'receber')), out = sum(mv.filter(f => f.type === 'pagar'));
   return { value: Math.round((+b.value + inn - out) * 100) / 100, base: +b.value, date: b.date, in: inn, out, n: mv.length };
 }
 export const balanceOf = o => Math.max(0, Math.round((total(o) - (+o.recvTotal || 0)) * 100) / 100);

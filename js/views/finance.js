@@ -1,6 +1,6 @@
 import { DB, get, put, del } from '../store.js';
 import { $, ACT, ic, esc, brl, fmtDate, today, addMonths, addDays, lastMonths, monthLabel, barChart, meta, badge, F, readForm, modal, closeModal, toast, app, daysBetween, pad } from '../util.js';
-import { clientOpts, clientName, sum, total, balanceOf, syncAdv, bankBalance, can } from '../domain.js';
+import { clientOpts, clientName, sum, total, balanceOf, syncAdv, bankBalance, bankMoves, can } from '../domain.js';
 import { settings, saveSettings } from '../store.js';
 import { receiptButtons } from '../docs.js';
 
@@ -29,8 +29,8 @@ export function render(root) {
     ${tab === 'fluxo' ? flow() : `${tab === 'gastos' ? '' : `<div class="chips">${[['pendentes', 'Pendentes'], ['atrasados', 'Atrasados'], ['pagos', 'Pagos'], ['todos', 'Todos']].map(([k, l]) => `<button class="chip ${flt === k ? 'on' : ''}" data-act="finFlt" data-v="${k}">${l}</button>`).join('')}</div>`}${filterBar()}<div id="fres">${tab === 'gastos' ? gastos() : listBody()}</div>`}`;
 }
 /* ---------- filtros e agrupamento (A receber, A pagar e Gastos) ---------- */
-const PER = [['any', 'Qualquer data'], ['mes', 'Este mês'], ['mes-1', 'Mês passado'], ['prox30', 'Próximos 30 dias'], ['3m', 'Últimos 3 meses'], ['6m', 'Últimos 6 meses'], ['ano', 'Este ano'], ['custom', 'Escolher datas']];
-const dflt = per => ({ q: '', per, from: '', to: '', cli: '', cat: '', met: '', ord: 'data', grp: 'mes', more: false });
+const PER = [['any', 'Qualquer data'], ['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7d', 'Últimos 7 dias'], ['sem', 'Esta semana'], ['dia', 'Um dia específico'], ['mes', 'Este mês'], ['mes-1', 'Mês passado'], ['prox30', 'Próximos 30 dias'], ['3m', 'Últimos 3 meses'], ['6m', 'Últimos 6 meses'], ['ano', 'Este ano'], ['custom', 'Escolher datas']];
+const dflt = per => ({ q: '', per, from: '', to: '', cli: '', cat: '', met: '', ord: 'data', grp: 'dia', more: false });
 const FQ = { receber: dflt('any'), pagar: dflt('any'), gastos: dflt('mes') };
 const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const monthEnd = d => addDays(addMonths(d.slice(0, 8) + '01', 1), -1);
@@ -43,6 +43,11 @@ function span(x) {
     case '3m': return [addMonths(m0, -2), monthEnd(t)];
     case '6m': return [addMonths(m0, -5), monthEnd(t)];
     case 'ano': return [t.slice(0, 4) + '-01-01', t.slice(0, 4) + '-12-31'];
+    case 'hoje': return [t, t];
+    case 'ontem': return [addDays(t, -1), addDays(t, -1)];
+    case '7d': return [addDays(t, -6), t];
+    case 'sem': { const w = new Date(t + 'T12:00').getDay(), ini = addDays(t, -((w + 6) % 7)); return [ini, addDays(ini, 6)]; }
+    case 'dia': return [x.from || t, x.from || t];
     case 'custom': return [x.from || '', x.to || '9999-12-31'];
     default: return ['', '9999-12-31'];
   }
@@ -53,22 +58,32 @@ function applyF(list, x) {
   return list.filter(f => { const d = refDate(f); return d >= a && d <= b && (!x.cli || f.clientId === x.cli) && (!x.cat || (f.category || 'Sem categoria') === x.cat) && (!x.met || f.method === x.met)
     && (!q || norm([f.desc, f.clientId ? clientName(f.clientId) : '', f.category, f.method, brl(f.value), f.value].join(' ')).includes(q)); });
 }
+const WD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function dayLabel(iso) {
+  if (!iso) return 'Sem data';
+  const t = today(), d = new Date(iso + 'T12:00'), base = `${WD[d.getDay()]}, ${fmtDate(iso).slice(0, 5)}`;
+  return iso === t ? 'Hoje · ' + base : iso === addDays(t, -1) ? 'Ontem · ' + base : iso === addDays(t, 1) ? 'Amanhã · ' + base : base + (iso.slice(0, 4) !== t.slice(0, 4) ? '/' + iso.slice(0, 4) : '');
+}
 const uniq = a => [...new Set(a.filter(Boolean))].sort((p, q) => p.localeCompare(q, 'pt-BR'));
 function filterBar() {
   const x = FQ[tab], base = DB.finance.filter(f => tab === 'gastos' ? f.type === 'pagar' && f.paid : f.type === tab);
-  const n = (x.q ? 1 : 0) + (x.per !== dflt(tab === 'gastos' ? 'mes' : 'any').per ? 1 : 0) + (x.cli ? 1 : 0) + (x.cat ? 1 : 0) + (x.met ? 1 : 0) + (x.ord !== 'data' ? 1 : 0) + (x.grp !== 'mes' ? 1 : 0);
+  const n = (x.q ? 1 : 0) + (x.per !== dflt(tab === 'gastos' ? 'mes' : 'any').per ? 1 : 0) + (x.cli ? 1 : 0) + (x.cat ? 1 : 0) + (x.met ? 1 : 0) + (x.ord !== 'data' ? 1 : 0) + (x.grp !== 'dia' ? 1 : 0);
   const at = k => `data-change="finF" data-k="${k}"`;
   const cats = uniq([...base.map(f => f.category || 'Sem categoria'), ...(tab === 'pagar' || tab === 'gastos' ? settings().expenseCats || [] : [])]);
   return `<div class="card fbar"><input type="search" class="fsearch" placeholder="Buscar por descrição, cliente, categoria, forma de pagamento ou valor" value="${esc(x.q)}" data-input="finQ" aria-label="Buscar lançamentos">
+    <div class="chips" style="margin:10px 0 0">${[['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7d', '7 dias'], ['mes', 'Este mês'], ['any', 'Tudo']].map(([k, l]) => `<button type="button" class="chip ${x.per === k ? 'on' : ''}" data-act="finPer" data-v="${k}">${l}</button>`).join('')}</div>
+    ${x.per === 'dia' ? `<div style="display:flex;align-items:center;gap:8px;margin-top:10px"><button type="button" class="btn ghost" data-act="finDay" data-v="-1" aria-label="Dia anterior">‹</button><input type="date" value="${x.from || today()}" data-change="finF" data-k="from" style="flex:1"><button type="button" class="btn ghost" data-act="finDay" data-v="1" aria-label="Próximo dia">›</button></div>` : ''}
     <div class="fg" style="margin-top:10px">${F('per', 'Período', x.per, { type: 'select', opts: PER, attrs: at('per') })}${x.per === 'custom' ? `${F('from', 'De', x.from, { type: 'date', attrs: at('from') })}${F('to', 'Até', x.to, { type: 'date', attrs: at('to') })}` : ''}</div>
     <div class="chips" style="margin:8px 0 0"><button type="button" class="chip ${x.more ? 'on' : ''}" data-act="finMore">Mais filtros${n ? ' · ' + n + ' ativo(s)' : ''}</button>${n ? '<button type="button" class="chip" data-act="finClear">Limpar filtros</button>' : ''}</div>
     ${x.more ? `<div class="fg" style="margin-top:10px">${tab === 'receber' ? F('cli', 'Cliente', x.cli, { type: 'select', opts: [['', 'Todos os clientes'], ...DB.clients.map(c => [c.id, c.name]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))], attrs: at('cli') }) : ''}
       ${F('cat', 'Categoria', x.cat, { type: 'select', opts: [['', 'Todas as categorias'], ...cats.map(c => [c, c])], attrs: at('cat') })}
       ${F('met', 'Forma de pagamento', x.met, { type: 'select', opts: [['', 'Todas'], ...uniq([...METHODS, ...base.map(f => f.method)]).map(m => [m, m])], attrs: at('met') })}
       ${tab === 'gastos' ? '' : `${F('ord', 'Ordenar por', x.ord, { type: 'select', opts: [['data', 'Data (padrão)'], ['recente', 'Mais recentes primeiro'], ['valor', 'Maior valor'], ['nome', 'Nome (A–Z)']], attrs: at('ord') })}
-      ${F('grp', 'Agrupar por', x.grp, { type: 'select', opts: [['mes', 'Mês'], [tab === 'receber' ? 'cli' : 'cat', tab === 'receber' ? 'Cliente' : 'Categoria'], ['none', 'Sem agrupar']], attrs: at('grp') })}`}</div>` : ''}</div>`;
+      ${F('grp', 'Agrupar por', x.grp, { type: 'select', opts: [['dia', 'Dia'], ['mes', 'Mês'], [tab === 'receber' ? 'cli' : 'cat', tab === 'receber' ? 'Cliente' : 'Categoria'], ['none', 'Sem agrupar']], attrs: at('grp') })}`}</div>` : ''}</div>`;
 }
-ACT.finF = (d, el) => { FQ[tab][d.k] = el.value; if (d.k === 'per' && el.value === 'custom') FQ[tab].more = FQ[tab].more; app.refresh(); };
+ACT.finF = (d, el) => { FQ[tab][d.k] = el.value; if (d.k === 'per' && el.value === 'dia' && !FQ[tab].from) FQ[tab].from = today(); app.refresh(); };
+ACT.finPer = d => { FQ[tab].per = d.v; app.refresh(); };
+ACT.finDay = d => { const x = FQ[tab]; x.from = addDays(x.from || today(), +d.v); app.refresh(); };
 ACT.finQ = (d, el) => { FQ[tab].q = el.value; const r = $('#fres'); if (r) r.innerHTML = tab === 'gastos' ? gastos() : listBody(); };
 ACT.finMore = () => { FQ[tab].more = !FQ[tab].more; app.refresh(); };
 ACT.finClear = () => { FQ[tab] = { ...dflt(tab === 'gastos' ? 'mes' : 'any'), more: FQ[tab].more }; app.refresh(); };
@@ -86,10 +101,10 @@ function listBody() {
   if (!l.length) return `<div class="empty"><b>${DB.finance.some(f => f.type === tab) ? 'Nada com esses filtros' : 'Nada por aqui'}</b>${DB.finance.some(f => f.type === tab) ? 'Mude o período ou toque em “Limpar filtros”.' : tab === 'receber' ? 'As cobranças das OS concluídas aparecem sozinhas nesta lista.' : 'Lance contas como aluguel, combustível e compras.'}</div>`;
   const head = `<div class="fsum"><b>${l.length}</b> lançamento(s) · total <b>${brl(sum(l))}</b></div>`;
   if (x.grp === 'none') return `${head}<div class="card">${l.map(finRow).join('')}</div>`;
-  const key = f => x.grp === 'mes' ? refDate(f).slice(0, 7) : x.grp === 'cli' ? (f.clientId ? clientName(f.clientId) : 'Sem cliente') : (f.category || 'Sem categoria');
+  const key = f => x.grp === 'dia' ? refDate(f) : x.grp === 'mes' ? refDate(f).slice(0, 7) : x.grp === 'cli' ? (f.clientId ? clientName(f.clientId) : 'Sem cliente') : (f.category || 'Sem categoria');
   const g = new Map(); l.forEach(f => { const k = key(f); (g.get(k) || g.set(k, []).get(k)).push(f); });
-  let groups = [...g.entries()]; if (x.grp !== 'mes') groups.sort((a, b) => sum(b[1]) - sum(a[1]));
-  return head + groups.map(([k, items]) => `<div class="fgh"><b>${x.grp === 'mes' ? (k ? monthLabel(k) : 'Sem data') : esc(k)}</b><span>${items.length} · ${brl(sum(items))}</span></div><div class="card" style="padding:4px 8px;margin-bottom:12px">${items.map(finRow).join('')}</div>`).join('');
+  let groups = [...g.entries()]; if (x.grp === 'cli' || x.grp === 'cat') groups.sort((a, b) => sum(b[1]) - sum(a[1]));
+  return head + groups.map(([k, items]) => `<div class="fgh"><b>${x.grp === 'dia' ? dayLabel(k) : x.grp === 'mes' ? (k ? monthLabel(k) : 'Sem data') : esc(k)}${x.grp === 'dia' && k && k < t && items.every(i => !i.paid) ? ' <small style="color:var(--bad,#dc2626);font-weight:600">vencido</small>' : ''}</b><span>${items.length} · ${brl(sum(items))}</span></div><div class="card" style="padding:4px 8px;margin-bottom:12px">${items.map(finRow).join('')}</div>`).join('');
 }
 /* ---------- gastos: quanto já foi pago e com o quê ---------- */
 function gastos() {
@@ -97,11 +112,13 @@ function gastos() {
   const all = applyF(paid, { ...x, cat: '' }), tot = sum(all), cats = {};
   all.forEach(f => { const c = f.category || 'Sem categoria'; (cats[c] ||= { v: 0, n: 0 }); cats[c].v += +f.value || 0; cats[c].n++; });
   const list = Object.entries(cats).sort((a, b) => b[1].v - a[1].v), max = list[0]?.[1].v || 1;
-  const items = all.filter(f => !x.cat || (f.category || 'Sem categoria') === x.cat).sort((a, b) => (b.paidDate || '').localeCompare(a.paidDate || '')).slice(0, 200);
+  const items = all.filter(f => !x.cat || (f.category || 'Sem categoria') === x.cat).sort((a, b) => (b.paidDate || '').localeCompare(a.paidDate || '') || (b.paidAt || '').localeCompare(a.paidAt || ''));
   const aPagar = sum(DB.finance.filter(f => f.type === 'pagar' && !f.paid));
-  return `<div class="card"><div class="k" style="display:flex;align-items:center;gap:8px;color:var(--mut)"><span class="led warn"></span>Total gasto no período</div><b style="display:block;font-size:30px;letter-spacing:-.03em;margin:6px 0 2px">${brl(tot)}</b><small style="color:var(--mut)">${all.length} pagamento(s)${aPagar ? ' · ainda a pagar: ' + brl(aPagar) : ''}</small></div>
-    <div class="card"><h3>Com o que gastei<small>toque numa categoria para ver os itens</small></h3>${list.length ? list.map(([c, v]) => `<div class="gcat ${x.cat === c ? 'on' : ''}" data-act="gastoCat" data-v="${esc(c)}"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(c)} <small style="color:var(--mut)">${v.n}×</small></span><b>${brl(v.v)} <small style="color:var(--mut);font-weight:500">${Math.round(v.v / tot * 100)}%</small></b></div><div class="bar"><i style="width:${Math.max(3, Math.round(v.v / max * 100))}%"></i></div></div>`).join('') : '<div class="empty"><b>Nenhum gasto pago com esses filtros</b>Mude o período ou lance uma conta em “Novo lançamento” (tipo A pagar) e dê baixa quando pagar.</div>'}</div>
-    ${list.length ? `<div class="card"><h3>${x.cat ? esc(x.cat) : 'Todos os gastos'}<small>${items.length} item(ns) · ${brl(sum(items))}</small></h3>${items.map(f => `<div class="li" data-act="openFin" data-id="${f.id}"><div class="av">${ic('money')}</div><div class="lt"><b>${esc(f.desc)}</b>${meta(fmtDate(f.paidDate), esc(f.category || 'Sem categoria'), f.method ? esc(f.method) : '')}</div><div class="rt"><span class="v">${brl(f.value)}</span></div></div>`).join('')}</div>` : ''}`;
+  const days = new Map(); items.forEach(f => { const k = f.paidDate || ''; (days.get(k) || days.set(k, []).get(k)).push(f); });
+  const row = f => `<div class="li" data-act="openFin" data-id="${f.id}"><div class="av">${ic('money')}</div><div class="lt"><b>${esc(f.desc)}</b>${meta(esc(f.category || 'Sem categoria'), f.method ? esc(f.method) : '')}</div><div class="rt"><span class="v">${brl(f.value)}</span></div></div>`;
+  return `<div class="card"><div class="k" style="display:flex;align-items:center;gap:8px;color:var(--mut)"><span class="led warn"></span>Total gasto no período${x.cat ? ' · ' + esc(x.cat) : ''}</div><b style="display:block;font-size:30px;letter-spacing:-.03em;margin:6px 0 2px">${brl(sum(items))}</b><small style="color:var(--mut)">${items.length} pagamento(s) em ${days.size} dia(s)${days.size > 1 ? ' · média ' + brl(sum(items) / days.size) + ' por dia com gasto' : ''}${aPagar ? ' · ainda a pagar: ' + brl(aPagar) : ''}</small></div>
+    ${days.size ? `<div class="fsum" style="margin-top:12px">Dia a dia<small style="color:var(--mut)"> · do mais recente para o mais antigo</small></div>${[...days.entries()].map(([k, l]) => `<div class="fgh"><b>${dayLabel(k)}</b><span>${l.length} · ${brl(sum(l))}</span></div><div class="card" style="padding:4px 8px;margin-bottom:12px">${l.map(row).join('')}</div>`).join('')}` : '<div class="empty"><b>Nenhum gasto pago com esses filtros</b>Mude o período ou lance uma saída em “Novo lançamento” e marque “Já foi pago”.</div>'}
+    ${list.length ? `<div class="card"><h3>Com o que gastei<small>toque numa categoria para filtrar os dias</small></h3>${list.map(([c, v]) => `<div class="gcat ${x.cat === c ? 'on' : ''}" data-act="gastoCat" data-v="${esc(c)}"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(c)} <small style="color:var(--mut)">${v.n}×</small></span><b>${brl(v.v)} <small style="color:var(--mut);font-weight:500">${Math.round(v.v / tot * 100)}%</small></b></div><div class="bar"><i style="width:${Math.max(3, Math.round(v.v / max * 100))}%"></i></div></div>`).join('')}</div>` : ''}`;
 }
 ACT.gastoCat = d => { FQ.gastos.cat = FQ.gastos.cat === d.v ? '' : d.v; app.refresh(); };
 
@@ -281,10 +298,34 @@ ACT.bankSet = () => {
   const b = bankBalance(), log = settings().bankLog || [];
   modal('Saldo da conta da empresa', `<form data-submit="saveBank">
     ${b ? `<p style="margin:0 0 4px">O app calcula hoje: <b style="font-size:18px">${brl(b.value)}</b></p><p class="hint" style="margin:0 0 12px">Saldo informado em ${fmtDate(b.date)}: ${brl(b.base)} · depois entraram ${brl(b.in)} e saíram ${brl(b.out)} (${b.n} baixa(s)).</p>` : `<p class="hint" style="margin:0 0 12px">Informe quanto tem hoje na conta da empresa. A partir daí, cada recebimento soma e cada pagamento com baixa subtrai, e o saldo acompanha o banco.</p>`}
-    <div class="fg">${F('real', b ? 'Saldo atual no banco (R$)' : 'Saldo atual na conta (R$)', '', { type: 'money', req: true, full: true })}</div>
+    <div class="fg">${F('real', b ? 'Saldo atual no banco (R$)' : 'Saldo atual na conta (R$)', '', { type: 'money', req: true, full: true, attrs: 'data-input="bankDiff"' })}</div>
+    <div id="bankHint"></div>
     <div class="card" style="background:var(--panel2);margin:10px 0 0"><b style="font-size:13px">Para o saldo bater com o banco</b><ol style="margin:6px 0 0 18px;padding:0;font-size:13px;color:var(--mut);line-height:1.5"><li>Antes de salvar, dê baixa no que já saiu ou entrou na conta e ainda não está lançado.</li><li>Olhe o saldo no app do banco e digite aqui.</li><li>De tempos em tempos (uma vez por semana, por exemplo), confira de novo. Se o app calcular diferente do banco, falta lançar algo, como tarifa ou PIX sem registro.</li></ol></div>
     <div class="btns"><button class="btn ok">${ic('check')} Salvar saldo</button></div></form>
+    ${b ? `<div class="card" style="margin-top:10px"><b style="font-size:13px">Movimentações desde ${fmtDate(b.date)} (${b.n}) — compare com o extrato do banco</b>${bankMoves().slice(0, 60).map(m => `<div data-act="openFin" data-id="${m.id}" style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--bd);cursor:pointer"><span>${fmtDate(m.paidDate)} · ${esc(m.desc)}</span><b style="color:${m.type === 'pagar' ? 'var(--bad,#dc2626)' : 'var(--ok,#16a34a)'}">${m.type === 'pagar' ? '−' : '+'}${brl(m.value)}</b></div>`).join('') || '<p class="hint" style="margin:6px 0 0">Nada baixado ainda.</p>'}</div>` : ''}
     ${log.length ? `<div class="card" style="margin-top:10px"><b style="font-size:13px">Últimas conferências</b>${log.slice(0, 5).map(l => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 0;border-top:1px solid var(--bd)"><span>${fmtDate(l.date)} · banco ${brl(l.real)}</span><span style="color:${l.diff ? 'var(--bad,#dc2626)' : 'var(--mut)'}">${l.app === null ? 'saldo inicial' : l.diff ? 'diferença ' + brl(l.diff) : 'bateu'}</span></div>`).join('')}</div>` : ''}`);
+};
+/* ajuda a achar a diferença entre o app e o banco */
+ACT.bankDiff = (d, el) => {
+  const out = $('#bankHint', el.closest('.m-box')) || $('#bankHint'), b = bankBalance(); if (!out) return;
+  const real = Math.round((+el.value) * 100) / 100;
+  if (!b || el.value === '' || !Number.isFinite(real)) { out.innerHTML = ''; return; }
+  const diff = Math.round((real - b.value) * 100) / 100, A = Math.abs(diff), eq = v => Math.abs(v - A) < 0.005;
+  if (!diff) { out.innerHTML = '<div class="card" style="background:rgba(22,163,74,.12);margin-top:10px"><b>Bateu! ✓</b> O app e o banco estão iguais.</div>'; return; }
+  const moves = bankMoves(), pend = DB.finance.filter(f => !f.paid);
+  const less = diff < 0;      // banco com MENOS dinheiro que o app
+  const pool = less ? [...pend.filter(f => f.type === 'pagar'), ...moves.filter(f => f.type === 'receber')] : [...pend.filter(f => f.type === 'receber'), ...moves.filter(f => f.type === 'pagar')];
+  const why = f => !f.paid ? (f.type === 'pagar' ? 'saída ainda pendente — se já pagou, dê baixa' : 'entrada ainda pendente — se já recebeu, dê baixa') : (f.type === 'pagar' ? 'saída baixada — confira se saiu mesmo da conta, ou se o valor está certo' : 'entrada baixada — confira se já caiu no banco');
+  const one = pool.filter(f => eq(+f.value)).slice(0, 4);
+  const pairs = []; for (let i = 0; i < pool.length && pairs.length < 3; i++) for (let j = i + 1; j < pool.length && pairs.length < 3; j++) if (Math.abs((+pool[i].value) + (+pool[j].value) - A) < 0.005) pairs.push([pool[i], pool[j]]);
+  const seen = {}, dup = []; moves.forEach(m => { const k = [m.type, m.value, (m.desc || '').toLowerCase()].join('|'); (seen[k] ||= []).push(m); }); Object.values(seen).forEach(g => g.length > 1 && dup.push(g));
+  const link = f => `<div data-act="openFin" data-id="${f.id}" style="padding:6px 0;border-top:1px solid var(--bd);cursor:pointer;font-size:13px"><b>${esc(f.desc)}</b> · ${brl(f.value)} <span style="color:var(--mut)">(${fmtDate(f.paid ? f.paidDate : f.due)}) — ${why(f)}</span></div>`;
+  out.innerHTML = `<div class="card" style="background:rgba(220,38,38,.08);margin-top:10px"><b>Diferença de ${brl(A)}</b>: o banco tem ${brl(A)} a ${less ? 'menos' : 'mais'} que o app (app ${brl(b.value)} · banco ${brl(real)}).
+    <p class="hint" style="margin:6px 0 0">${less ? 'Normalmente é uma saída que saiu da conta e não foi lançada (tarifa, taxa, compra no débito/PIX), ou uma entrada marcada como recebida que ainda não caiu.' : 'Normalmente é uma entrada que caiu na conta e não foi lançada, ou uma saída marcada como paga que na verdade ainda não saiu (ou lançada com valor maior).'}</p>
+    ${one.length ? `<b style="font-size:13px;display:block;margin-top:8px">Lançamentos de ${brl(A)}</b>${one.map(link).join('')}` : ''}
+    ${pairs.length ? `<b style="font-size:13px;display:block;margin-top:8px">Dois lançamentos que somam ${brl(A)}</b>${pairs.map(([a, c]) => link(a) + link(c)).join('')}` : ''}
+    ${dup.length ? `<b style="font-size:13px;display:block;margin-top:8px">Possível lançamento em duplicidade</b>${dup.slice(0, 3).map(g => link(g[0]) + `<div style="font-size:12.5px;color:var(--mut)">aparece ${g.length}×</div>`).join('')}` : ''}
+    ${!one.length && !pairs.length && !dup.length ? `<p class="hint" style="margin:8px 0 0"><b>Nenhum lançamento bate com ${brl(A)}.</b> Compare a lista de movimentações abaixo com o extrato do banco, linha por linha: o que estiver no banco e não estiver aqui é o que falta lançar. Se preferir, salve o saldo do banco para recomeçar a conta e lance a diferença depois.</p>` : ''}</div>`;
 };
 ACT.saveBank = async (d, f) => {
   const real = Math.round((+readForm(f).real) * 100) / 100, b = bankBalance(), s = settings();
